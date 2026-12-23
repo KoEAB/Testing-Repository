@@ -14,11 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-87",
-    hit: "images/sounds/hit.mp3?v=navy-87",
-    hit2: "images/sounds/hit-2.mp3?v=navy-87",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-87",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-87`)
+    controlClick: "images/sounds/control-click.wav?v=navy-88",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-88",
+    hit: "images/sounds/hit.mp3?v=navy-88",
+    hit2: "images/sounds/hit-2.mp3?v=navy-88",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-88",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-88`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -33,6 +34,7 @@
   const ZOOM_FACTOR = 1.08;
   const PAN_MARGIN_RATIO = 0.12;
   const MAX_PAN_MARGIN = 120;
+  const AMMO_CONFIRM_MS = 650;
   const MOVE_RANGE = 5;
   const AIM_RANGE = 3;
   const ATTACK_RANGE = 7;
@@ -185,7 +187,6 @@
   const developerDragHandle = document.querySelector("#developer-panel-drag");
   const mapSelector = document.querySelector("#developer-map");
   const mapSummary = document.querySelector("#map-summary");
-  const mapStatusName = document.querySelector("#map-status-name");
   const developerPanelToggle = document.querySelector("#developer-panel-toggle");
   const developerTeam = document.querySelector("#developer-team");
   const developerType = document.querySelector("#developer-type");
@@ -241,8 +242,10 @@
   let setupMode = false;
   let terrainMode = false;
   let terrainBrush = "land";
+  let pendingAmmo = null;
+  let ammoConfirmTimer = 0;
   const soundBank = new Map();
-  [SOUND_PATHS.enterMatch, SOUND_PATHS.hit, SOUND_PATHS.hit2, SOUND_PATHS.enemyDestroyed, ...SOUND_PATHS.reloaded].forEach((path) => {
+  Object.values(SOUND_PATHS).flat().forEach((path) => {
     const audio = new Audio(path);
     audio.preload = "auto";
     soundBank.set(path, audio);
@@ -250,10 +253,10 @@
   let enterMatchPlayed = false;
   let enterMatchAttempting = false;
 
-  function playEffect(path) {
+  function playEffect(path, volume = 0.75) {
     const audio = soundBank.get(path)?.cloneNode();
     if (!audio) return;
-    audio.volume = 0.75;
+    audio.volume = volume;
     audio.play()?.catch(() => {});
   }
 
@@ -418,7 +421,6 @@
         tile.style.top = `${top}px`;
         tile.style.setProperty("--texture-position", `${-left - 1}px ${-top - 1}px`);
         updateShore(tile, column, row);
-        tile.innerHTML = `<span>${coordinateLabel(column, row)}</span>`;
         tile.tabIndex = -1;
         if (terrain === "land") tile.setAttribute("aria-disabled", "true");
         tile.setAttribute("aria-label", `${coordinateLabel(column, row)} · ${terrain}`);
@@ -472,7 +474,6 @@
     renderMap();
     resetView();
     mapSummary.textContent = `${nextMap.name} · ${nextMap.kilometers} × ${nextMap.kilometers} km · ${COLUMNS} × ${ROWS} hexes`;
-    if (mapStatusName) mapStatusName.textContent = `${nextMap.name} online`;
     if (clearBoard) {
       logEntries.replaceChildren();
       logCount.textContent = "0";
@@ -1119,6 +1120,7 @@
   }
 
   function refreshSkillButton() {
+    clearAmmoConfirmation();
     const canControl = battleFlow.canControl(selectedUnit) && !isAnimating;
     const ready = canControl && gunsReady(selectedUnit);
     fireRemainingButton.disabled = !ready;
@@ -1215,6 +1217,33 @@
       else sweep.remove();
     }
     requestAnimationFrame(frame);
+  }
+
+  function clearAmmoConfirmation() {
+    if (!pendingAmmo) return;
+    clearTimeout(ammoConfirmTimer);
+    pendingAmmo.button.classList.remove("is-pending");
+    pendingAmmo = null;
+  }
+
+  function confirmAmmoShortcut(button, key) {
+    if (button.disabled) {
+      clearAmmoConfirmation();
+      return;
+    }
+    const confirmed = pendingAmmo?.button === button && performance.now() <= pendingAmmo.deadline;
+    clearAmmoConfirmation();
+    if (confirmed) {
+      button.click();
+      return;
+    }
+    playEffect(SOUND_PATHS.controlClick, 0.26);
+    const type = button.dataset.ammo;
+    if (selectedUnit.shellType === type) return;
+    pendingAmmo = { button, deadline: performance.now() + AMMO_CONFIRM_MS };
+    button.classList.add("is-pending");
+    unitReadout.textContent = `Press ${key} again to load ${type} shells`;
+    ammoConfirmTimer = setTimeout(clearAmmoConfirmation, AMMO_CONFIRM_MS);
   }
 
   function loadAmmunition(type) {
@@ -2239,7 +2268,6 @@
     stage.style.height = `${stageHeight}px`;
     map.style.left = `${mapLeft}px`;
     map.style.top = `${mapTop}px`;
-    map.classList.toggle("is-overview", scale < 0.55);
     map.style.transform = `scale(${scale})`;
     if (preserveAnchor) {
       // Finish zooming before the next pointerdown captures the pan origin.
@@ -2491,18 +2519,30 @@
   logClose.addEventListener("click", () => setLogOpen(false));
   gunOrderButton.addEventListener("click", activateGunMode);
   torpedoOrderButton.addEventListener("click", activateTorpedoMode);
+  document.querySelector(".combat-skills").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (button && !button.disabled) playEffect(SOUND_PATHS.controlClick, 0.26);
+  }, true);
+  window.addEventListener("blur", clearAmmoConfirmation);
+  window.addEventListener("pointerdown", clearAmmoConfirmation, true);
   fireRemainingButton.addEventListener("click", activateFireRemainingSkill);
   apButton.addEventListener("click", () => loadAmmunition("AP"));
   heButton.addEventListener("click", () => loadAmmunition("HE"));
   consumableButtons.forEach((button) => button.addEventListener("click", () => activateConsumable(button.dataset.consumable)));
   window.addEventListener("keydown", (event) => {
+    if (event.repeat) return;
     const key = event.key.toLowerCase();
-    if (!["e", "1", "2", "q", "y", "o"].includes(key) || event.altKey || event.ctrlKey || event.metaKey || event.repeat ||
-        event.target.closest("input, select, textarea, [contenteditable]")) return;
+    const shortcutAllowed = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      !event.target.closest("input, select, textarea, [contenteditable]");
+    if (shortcutAllowed && (key === "1" || key === "2")) {
+      event.preventDefault();
+      confirmAmmoShortcut(key === "1" ? apButton : heButton, key);
+      return;
+    }
+    clearAmmoConfirmation();
+    if (!shortcutAllowed || !["e", "q", "y", "o"].includes(key)) return;
     event.preventDefault();
-    if (key === "1") loadAmmunition("AP");
-    else if (key === "2") loadAmmunition("HE");
-    else if (key === "q") advancePhase();
+    if (key === "q") advancePhase();
     else if (key === "y") activateConsumable("surveillance-radar");
     else if (key === "o") activateConsumable("main-battery-reload-booster");
     else activateFireRemainingSkill();

@@ -1008,7 +1008,6 @@ p {
 .stat-ammunition { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 24px; }
 .stat-ammunition h4 { margin: 0 0 8px; color: var(--ink); font: 600 13px var(--sans); letter-spacing: 0.1em; }
 .stat-ammunition .combat-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.stat-ammunition-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 
 .combat-stats-grid {
   display: grid;
@@ -2327,7 +2326,6 @@ p {
 
 .developer-unit-row .developer-sunk-select:hover { color: var(--ink); }
 
-.map-status-strip,
 .map-footer-strip {
   display: flex;
   align-items: center;
@@ -2343,23 +2341,14 @@ p {
   background: #05131f;
 }
 
-.map-status-strip {
-  position: absolute;
-  z-index: 12;
-  top: 78px;
-  left: 32px;
-  min-height: 44px;
-  border: 1px solid var(--line);
-}
-
-.map-status-strip > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
+/* Keep combat announcements available to assistive technology. */
 #unit-readout {
-  color: var(--gold);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .hex-map-viewport {
@@ -2411,19 +2400,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-87") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-88") -32px -56px repeat;
 }
 
-.hex-map.is-overview .hex-cell span { display: none; }
-
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-87");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-87");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-88");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-88");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-87");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-88");
 }
 
 .hex-cell {
@@ -2461,8 +2448,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-87"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-87"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-88"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-88"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2544,22 +2531,6 @@ p {
 .hex-cell:is(.is-reachable, .is-facing-option, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible)::after {
   clip-path: polygon(evenodd, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%, 25% 0,
     34px 4px, 4.6px 50%, 34px 108px, 94px 108px, 123.4px 50%, 94px 4px, 34px 4px);
-}
-
-.hex-cell span {
-  position: absolute;
-  z-index: 1;
-  right: 23px;
-  bottom: 17px;
-  color: rgba(204, 224, 233, 0.44);
-  font-size: 7px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
-.land-hex span {
-  color: rgba(255, 248, 218, 0.76);
-  text-shadow: 0 1px 2px #0b1216;
 }
 
 .map-unit {
@@ -2975,9 +2946,12 @@ p {
 }
 
 .combat-skills button {
-  min-height: 44px;
-  padding: 0 16px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 1px solid var(--gold);
+  border-radius: 5px;
   background: rgba(3, 13, 23, 0.94);
   color: var(--ink);
   cursor: pointer;
@@ -2993,14 +2967,10 @@ p {
 .combat-skills button.is-active { background: #70433c; }
 .combat-skills button:hover:not(:disabled),
 .combat-skills button:focus-visible { border-color: #fff; outline: none; }
-.combat-skills kbd { margin-left: 12px; color: var(--gold); font: inherit; }
+.combat-skills kbd { color: var(--gold); font: 600 15px var(--sans); }
 
 .combat-skills .ammo-button {
-  flex: 0 0 44px;
   position: relative;
-  width: 44px;
-  height: 44px;
-  padding: 0;
   display: grid;
   place-items: center;
   border-color: #70879a;
@@ -3008,9 +2978,14 @@ p {
 }
 
 .combat-skills .ammo-button.is-loaded { border-color: #fff; box-shadow: 0 0 0 2px var(--gold) inset; }
+.combat-skills .ammo-button.is-pending {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
 .combat-skills .consumable-button[hidden] { display: none; }
 .unit-skill-status { display: grid; gap: 6px; text-align: right; }
-.combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; }
+.combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; border-radius: 3px; }
 .combat-skills .ammo-button kbd {
   position: absolute;
   right: 2px;
@@ -3418,16 +3393,11 @@ p {
     height: 100%;
   }
 
-  .map-status-strip,
   .map-footer-strip {
     right: 14px;
     left: 14px;
     min-height: 40px;
     padding: 10px 12px;
-  }
-
-  .map-status-strip {
-    top: 64px;
   }
 
   .map-footer-strip {
@@ -3453,5 +3423,4 @@ p {
     display: none;
   }
 
-  .map-status-strip #unit-readout { display: none; }
 }
