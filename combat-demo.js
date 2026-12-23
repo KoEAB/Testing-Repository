@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-83",
-    hit: "images/sounds/hit.mp3?v=navy-83",
-    hit2: "images/sounds/hit-2.mp3?v=navy-83",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-83",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-83`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-84",
+    hit: "images/sounds/hit.mp3?v=navy-84",
+    hit2: "images/sounds/hit-2.mp3?v=navy-84",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-84",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-84`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -367,6 +367,24 @@
     return `<svg viewBox="0 0 96 48" aria-hidden="true" focusable="false">${shapes[code]}</svg>`;
   }
 
+  function updateShore(tile, column, row) {
+    const isLand = landCells.has(cellKey(column, row));
+    // Each bit marks a coastline in the order returned by neighborPositions.
+    // The two 8×8 sprite sheets contain all 64 combinations of exposed edges.
+    let edges = 0;
+    neighborPositions(column, row).forEach((neighbor, index) => {
+      if (insideMap(neighbor) && landCells.has(cellKey(neighbor.column, neighbor.row)) !== isLand) {
+        edges |= 1 << index;
+      }
+    });
+    tile.classList.toggle("has-shore", edges !== 0);
+    if (edges) {
+      tile.style.setProperty("--shore-position", `${-(edges % 8) * HEX_WIDTH - 1}px ${-Math.floor(edges / 8) * HEX_HEIGHT - 1}px`);
+    } else {
+      tile.style.removeProperty("--shore-position");
+    }
+  }
+
   function renderMap() {
     map.replaceChildren();
     tileElements.clear();
@@ -383,6 +401,7 @@
     tacticalBoard.style.setProperty("--map-sea-color", activeMap.sea);
     concealmentOutline.setAttribute("viewBox", `0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`);
     const mapKey = Object.keys(MAPS).find((name) => MAPS[name] === activeMap);
+    tacticalBoard.dataset.terrain = mapKey || "training";
     for (let column = 0; column < COLUMNS; column += 1) {
       for (let row = 0; row < ROWS; row += 1) {
         const key = cellKey(column, row);
@@ -390,15 +409,19 @@
         landMask[row * COLUMNS + column] = Number(isLand);
         const terrain = isLand ? "land" : "sea";
         const tile = document.createElement("button");
-        tile.className = `hex-cell ${terrain}-hex terrain-variant-${(column * 5 + row * 3) % 3}`;
+        tile.className = `hex-cell ${terrain}-hex`;
         if (paintedTerrainCells.get(mapKey)?.has(key)) tile.classList.add("terrain-painted");
         if (terrainEdits.get(mapKey)?.has(key)) {
           tile.classList.add(terrain === "land" ? "terrain-edited-land" : "terrain-edited-sea");
         }
         tile.type = "button";
         tile.dataset.cell = key;
-        tile.style.left = `${column * COLUMN_STEP}px`;
-        tile.style.top = `${row * HEX_HEIGHT + (column % 2 ? HEX_HEIGHT / 2 : 0)}px`;
+        const left = column * COLUMN_STEP;
+        const top = row * HEX_HEIGHT + (column % 2 ? HEX_HEIGHT / 2 : 0);
+        tile.style.left = `${left}px`;
+        tile.style.top = `${top}px`;
+        tile.style.setProperty("--texture-position", `${-left - 1}px ${-top - 1}px`);
+        updateShore(tile, column, row);
         tile.innerHTML = `<span>${coordinateLabel(column, row)}</span>`;
         tile.tabIndex = -1;
         if (terrain === "land") tile.setAttribute("aria-disabled", "true");
@@ -703,7 +726,13 @@
     else tile.removeAttribute("aria-disabled");
     tile.setAttribute("aria-label", `${coordinateLabel(column, row)} · ${isLand ? "land" : "sea"}`);
     terrainCodeOutput.value = "";
-    if (wasLand !== isLand) recordEvent(`${coordinateLabel(column, row)} changed to ${terrainBrush}.`);
+    if (wasLand !== isLand) {
+      updateShore(tile, column, row);
+      for (const neighbor of getNeighbors(column, row)) {
+        updateShore(tileElements.get(cellKey(neighbor.column, neighbor.row)), neighbor.column, neighbor.row);
+      }
+      recordEvent(`${coordinateLabel(column, row)} changed to ${terrainBrush}.`);
+    }
   }
 
   function exportTerrainCode() {
@@ -792,13 +821,21 @@
     marker.style.top = `${point.y}px`;
   }
 
-  function getNeighbors(column, row) {
+  function neighborPositions(column, row) {
     const diagonalRows = column % 2 ? [row, row + 1] : [row - 1, row];
     return [
       { column, row: row - 1 }, { column, row: row + 1 },
       { column: column - 1, row: diagonalRows[0] }, { column: column - 1, row: diagonalRows[1] },
       { column: column + 1, row: diagonalRows[0] }, { column: column + 1, row: diagonalRows[1] }
-    ].filter((cell) => cell.column >= 0 && cell.column < COLUMNS && cell.row >= 0 && cell.row < ROWS);
+    ];
+  }
+
+  function insideMap(cell) {
+    return cell.column >= 0 && cell.column < COLUMNS && cell.row >= 0 && cell.row < ROWS;
+  }
+
+  function getNeighbors(column, row) {
+    return neighborPositions(column, row).filter(insideMap);
   }
 
   function occupiedCells(exceptId) {

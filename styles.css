@@ -2405,6 +2405,30 @@ p {
   background: var(--map-sea-color, #0b344a);
 }
 
+/* One continuous ocean keeps panning and zooming independent of the tile count. */
+.hex-map::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 75% 40%, transparent 10%, #020c2145 65%, transparent 93%),
+    radial-gradient(ellipse at 16% 70%, #148a913d, transparent 42%),
+    linear-gradient(135deg, #04133233, transparent 35%, #0b617825 68%, #04133244),
+    var(--ocean-texture) 0 0 / 1024px 1024px;
+  opacity: 0.75;
+}
+
+.tactical-board {
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-84");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-84");
+}
+
+.tactical-board[data-terrain="northern-lights"],
+.tactical-board[data-terrain="northern-waters"] {
+  --land-texture: url("images/terrain/alpine.webp?v=navy-84");
+}
+
 .hex-cell {
   position: absolute;
   width: 128px;
@@ -2412,180 +2436,116 @@ p {
   padding: 0;
   border: 0;
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
-  background: color-mix(in srgb, var(--map-sea-color) 62%, #7da6b8);
+  background: transparent;
   color: inherit;
   font-family: var(--sans);
   cursor: default;
 }
 
-.hex-cell::before {
+.land-hex::before,
+.sea-hex.has-shore::before,
+.sea-hex.terrain-painted::before {
   position: absolute;
-  inset: 2px;
+  inset: 1px;
   clip-path: inherit;
   content: "";
+  background: var(--shore, none) var(--shore-position, 0 0) / 1024px 896px no-repeat;
 }
 
-.sea-hex::before {
-  background: var(--map-sea-color);
+/* Highlight the rim independently so tactical colors never hide the terrain. */
+.hex-cell::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: var(--rim, rgb(159 213 235 / 28%));
+  clip-path: polygon(evenodd, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%, 25% 0,
+    32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.terrain-variant-1::before { background: color-mix(in srgb, var(--map-sea-color) 98%, white); }
-.sea-hex.terrain-variant-2::before { background: color-mix(in srgb, var(--map-sea-color) 97%, black); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-84"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-84"); }
 
 .land-hex {
-  background: color-mix(in srgb, var(--map-land-color) 65%, #aeb8af);
+  --rim: rgb(226 223 194 / 28%);
+  background: color-mix(in srgb, var(--map-land-color) 75%, #263329);
 }
 
-.land-hex::before {
-  background: var(--map-land-color);
+.hex-cell.land-hex::before {
+  --tint: color-mix(in srgb, var(--map-land-color) 18%, transparent);
+  background:
+    var(--highlight, none),
+    var(--shore, none) var(--shore-position, 0 0) / 1024px 896px no-repeat,
+    linear-gradient(var(--tint), var(--tint)),
+    var(--land-texture) var(--texture-position) / 1024px 1024px repeat var(--map-land-color);
 }
 
-.land-hex.terrain-variant-1::before { background: color-mix(in srgb, var(--map-land-color) 98%, white); }
-.land-hex.terrain-variant-2::before { background: color-mix(in srgb, var(--map-land-color) 97%, black); }
+.land-hex.terrain-painted::before { --tint: rgb(255 255 255 / 10%); }
+.sea-hex.terrain-painted::before { background-color: rgb(255 255 255 / 10%); }
 
-.sea-hex.terrain-painted::before { background: color-mix(in srgb, var(--map-sea-color) 92%, white); }
-.land-hex.terrain-painted::before { background: color-mix(in srgb, var(--map-land-color) 92%, white); }
-
-.hex-cell.is-reachable {
+.hex-cell.is-reachable,
+.hex-cell.is-facing-option {
+  --rim: #e8c578;
+  --highlight: radial-gradient(circle, #e5c27b52, #dab86919 68%);
   z-index: 2;
-  background: rgba(215, 181, 104, 0.92);
   cursor: pointer;
 }
 
-.hex-cell.is-reachable::before {
-  background:
-    radial-gradient(circle at center, rgba(215, 181, 104, 0.3), transparent 56%),
-    #12455a;
-}
-
-.hex-cell.is-reachable::after,
-.hex-cell.is-route::after {
-  position: absolute;
-  z-index: 2;
-  inset: 9px;
-  border: 2px solid rgba(232, 204, 132, 0.8);
-  clip-path: inherit;
-  content: "";
-  pointer-events: none;
-}
-
-.hex-cell.is-reachable:hover::before,
-.hex-cell.is-reachable:focus-visible::before {
-  background:
-    radial-gradient(circle at center, rgba(232, 204, 132, 0.42), transparent 58%),
-    #18556b;
-}
-
-.hex-cell.is-reachable:focus-visible {
-  outline: none;
-}
-
-.hex-cell.is-unit-selected {
-  z-index: 3;
-  background: var(--gold);
-}
-
-.hex-cell.is-route {
-  z-index: 2;
-  background: rgba(126, 190, 211, 0.95);
-}
-
-.hex-cell.is-route::after {
-  border-color: rgba(180, 230, 244, 0.9);
-}
-
 .hex-cell.is-attackable {
+  --rim: #f27e70;
+  --highlight: radial-gradient(circle, #df524f91, #be353054);
   z-index: 2;
-  background: rgba(202, 78, 68, 0.95);
   cursor: crosshair;
-}
-
-.hex-cell.is-attackable::before {
-  background:
-    radial-gradient(circle at center, rgba(229, 101, 86, 0.34), transparent 58%),
-    #56302f;
-}
-
-.hex-cell.is-attackable::after {
-  position: absolute;
-  z-index: 2;
-  inset: 9px;
-  border: 2px solid rgba(242, 129, 111, 0.82);
-  clip-path: inherit;
-  content: "";
-  pointer-events: none;
-}
-
-.hex-cell.is-attackable:hover::before,
-.hex-cell.is-attackable:focus-visible::before {
-  background:
-    radial-gradient(circle at center, rgba(255, 143, 120, 0.46), transparent 58%),
-    #713735;
 }
 
 .hex-cell.is-torpedoable {
+  --rim: #6feff7;
+  --highlight: radial-gradient(circle, #45dce278, #29b3bb33);
   z-index: 2;
-  background: rgba(65, 211, 222, 0.96);
   cursor: crosshair;
 }
 
-.hex-cell.is-torpedoable::before {
-  background: radial-gradient(circle at center, rgba(92, 231, 238, 0.36), transparent 58%), #12505b;
-}
-
-.hex-cell.is-torpedoable::after,
-.hex-cell.is-placement::after {
-  position: absolute;
-  z-index: 2;
-  inset: 9px;
-  border: 2px solid rgba(111, 241, 247, 0.9);
-  clip-path: inherit;
-  content: "";
-  pointer-events: none;
-}
-
-.hex-cell.is-torpedo-preview {
-  z-index: 3;
-  background: #f1786d;
-}
-
-.hex-cell.is-torpedo-preview::before {
-  background: radial-gradient(circle, rgba(249, 117, 103, 0.4), transparent 70%), #793d3a;
-}
-
-.hex-cell.is-torpedo-preview::after { border-color: #ff9c8e; }
-
-.hex-cell.is-facing-option {
-  z-index: 2;
-  background: rgba(220, 185, 103, 0.9);
-  cursor: crosshair;
-}
-
-.hex-cell.is-facing-option::before {
-  background: radial-gradient(circle at center, rgba(220, 185, 103, 0.28), transparent 60%), #173b4a;
-}
-
-.hex-cell.is-facing-option::after,
-.hex-cell.is-designated-target::after {
-  position: absolute;
-  z-index: 2;
-  inset: 9px;
-  border: 2px solid rgba(243, 211, 133, 0.88);
-  clip-path: inherit;
-  content: "";
-  pointer-events: none;
-}
-
-.hex-cell.is-designated-target::after { border-color: #ef6c63; }
+.hex-cell.is-facing-option { cursor: crosshair; }
 
 .hex-cell.is-placement {
+  --rim: #9fe8b8;
+  --highlight: linear-gradient(#48c69530, #48c69530);
   z-index: 2;
-  background: rgba(111, 211, 146, 0.85);
   cursor: copy;
 }
 
-.hex-cell.is-placement::after {
-  border-color: rgba(159, 240, 185, 0.85);
+.hex-cell.is-route {
+  --rim: #a9e7fd;
+  --highlight: linear-gradient(#7ebed344, #7ebed344);
+  z-index: 2;
+}
+
+.hex-cell.is-unit-selected {
+  --rim: var(--gold);
+  z-index: 3;
+}
+
+.hex-cell.is-designated-target,
+.hex-cell.is-torpedo-preview {
+  --rim: #ff9c8e;
+  --highlight: radial-gradient(circle, #ef685dc9, #bd353688);
+  z-index: 3;
+}
+
+.sea-hex {
+  background: var(--highlight, transparent);
+}
+
+.hex-cell:is(.is-reachable, .is-facing-option, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible) {
+  --rim: white;
+  outline: none;
+}
+
+/* A heavier outline picks out the active cell, even within a highlighted area. */
+.hex-cell:is(.is-unit-selected, .is-designated-target, .is-route, .is-torpedo-preview)::after,
+.hex-cell:is(.is-reachable, .is-facing-option, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible)::after {
+  clip-path: polygon(evenodd, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%, 25% 0,
+    34px 4px, 4.6px 50%, 34px 108px, 94px 108px, 123.4px 50%, 94px 4px, 34px 4px);
 }
 
 .hex-cell span {
@@ -2593,14 +2553,15 @@ p {
   z-index: 1;
   right: 23px;
   bottom: 17px;
-  color: rgba(204, 224, 233, 0.2);
+  color: rgba(204, 224, 233, 0.44);
   font-size: 7px;
   font-weight: 600;
   letter-spacing: 0.08em;
 }
 
 .land-hex span {
-  color: rgba(235, 222, 169, 0.25);
+  color: rgba(255, 248, 218, 0.76);
+  text-shadow: 0 1px 2px #0b1216;
 }
 
 .map-unit {
@@ -3293,8 +3254,8 @@ p {
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
 
-.sea-swatch { background: var(--map-sea-color, #17607a); }
-.land-swatch { background: var(--map-land-color, #6b754f); }
+.sea-swatch { background: var(--ocean-texture) center / 80px var(--map-sea-color); }
+.land-swatch { background: var(--land-texture) center / 80px var(--map-land-color); }
 
 @media (max-width: 760px) {
   .login-background-placeholder {
