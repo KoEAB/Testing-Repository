@@ -45,16 +45,29 @@ jobs:
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: .
+
+      # Pages can query the artifact index before a new upload appears.
+      - name: Allow the Pages upload to become visible
+        run: sleep 5
 
       - name: Deploy site
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
       - name: Verify published site
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
+          verify_terrain() {
+            for texture in images/terrain/*.webp; do
+              curl --fail --silent --show-error --location "${SITE_URL%/}/$texture?v=navy-84" --output /tmp/published-terrain.webp \
+                && cmp "$texture" /tmp/published-terrain.webp || return 1
+            done
+          }
           for attempt in {1..12}; do
             if curl --fail --silent --show-error --location "$SITE_URL?v=navy-84" --output /tmp/published-index.html \
               && curl --fail --silent --show-error --location "${SITE_URL%/}/lobby.html?v=navy-84" --output /tmp/published-lobby.html \
@@ -99,6 +112,7 @@ jobs:
               && curl --fail --silent --show-error --location "${SITE_URL%/}/images/sounds/reloaded-2.mp3?v=navy-84" --output /tmp/reloaded-2.mp3 \
               && curl --fail --silent --show-error --location "${SITE_URL%/}/images/sounds/reloaded-3.mp3?v=navy-84" --output /tmp/reloaded-3.mp3 \
               && grep --fixed-strings --quiet "Click to start" /tmp/published-index.html \
+              && verify_terrain \
               && grep --fixed-strings --quiet 'window.NAVAL_MAP_TERRAIN' /tmp/published-map-terrain-data.js \
               && grep --fixed-strings --quiet 'map-terrain-data.js?v=navy-84' /tmp/published-combat-demo.html \
               && grep --fixed-strings --quiet 'combat-rules.js?v=navy-84' /tmp/published-combat-demo.html \
