@@ -2693,6 +2693,7 @@ p {
 }
 
 .map-unit-icon {
+  position: relative;
   display: grid;
   width: 64px;
   height: 38px;
@@ -2713,6 +2714,37 @@ p {
 .map-unit-icon svg circle {
   fill: var(--unit-color);
   stroke: none;
+}
+
+.unit-fire {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  width: 11px;
+  height: 15px;
+  margin: -12px 0 0 -5px;
+  border-radius: 65% 35% 58% 42% / 72% 57% 43% 28%;
+  background: radial-gradient(ellipse at 50% 75%, #fff2b1 0 19%, #ffbf46 34%, #f37029 61%, #ac260f 100%);
+  box-shadow: 0 0 7px #ff6f2d;
+  pointer-events: none;
+  transform-origin: 50% 85%;
+  animation: unit-fire-flicker 620ms ease-in-out infinite alternate;
+}
+
+.unit-fire[data-zone="bow"] { left: 83%; }
+.unit-fire[data-zone="forward middle"] { left: 61%; animation-delay: -320ms; }
+.unit-fire[data-zone="aft middle"] { left: 37%; animation-delay: -140ms; }
+.unit-fire[data-zone="stern"] { left: 16%; animation-delay: -460ms; }
+.unit-fire[hidden] { display: none; }
+
+@keyframes unit-fire-flicker {
+  0% { transform: rotate(-9deg) scale(.88, .82); opacity: .81; }
+  47% { transform: rotate(8deg) scale(1, 1.08); opacity: 1; }
+  100% { transform: rotate(-4deg) scale(.95, .91); opacity: .92; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unit-fire { animation: none; }
 }
 
 .unit-health {

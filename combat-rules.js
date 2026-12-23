@@ -4,6 +4,44 @@
   const MIN_AP_SHELL_VELOCITY = 701;
   const MAX_AP_SHELL_VELOCITY = 914;
   const DEFAULT_TARGET_SPEED_KNOTS = 29.5;
+  const HE_FIRE_CHANCES = { 127: .04, 152: .018, 203: .045, 305: .09, 356: .065, 406: .09 };
+  const FIRE_ZONES = ["bow", "forward middle", "aft middle", "stern"];
+  const TWO_TICK_FIRE_TYPES = new Set(["BB", "CB", "BBV"]);
+  const CARRIER_TYPES = new Set(["CV", "CVL", "CVE"]);
+
+  function startSalvoFires(attacker, target, salvo, { phaseIndex, activeTeam, random = Math.random }) {
+    const chance = HE_FIRE_CHANCES[attacker.mainGunCaliberMm];
+    if (salvo.shellType !== "HE" || !chance || target.health <= 0 || target.team === attacker.team) return [];
+    const newFires = [];
+    for (const shell of salvo.shells) {
+      if (shell.outcome !== "penetration" && shell.outcome !== "non-penetration") continue;
+      if (random() >= chance) continue;
+      const zone = FIRE_ZONES[Math.floor(random() * FIRE_ZONES.length)];
+      if (target.fires.some((fire) => fire.zone === zone)) continue;
+      const fire = {
+        zone,
+        attacker: { team: attacker.team },
+        nextTickPhase: phaseIndex + (target.team === activeTeam ? 2 : 1),
+        ticksRemaining: TWO_TICK_FIRE_TYPES.has(target.code) ? 2 : 1,
+        damage: Math.round(target.maxHealth * (CARRIER_TYPES.has(target.code) ? .05 : .09))
+      };
+      target.fires.push(fire);
+      newFires.push(fire);
+    }
+    return newFires;
+  }
+
+  function tickFires(ship, { phaseIndex, activeTeam }, applyDamage) {
+    if (ship.health <= 0 || ship.team !== activeTeam) return;
+    for (const fire of ship.fires) {
+      if (fire.nextTickPhase > phaseIndex) continue;
+      fire.ticksRemaining -= 1;
+      fire.nextTickPhase += 2;
+      applyDamage(ship, fire.damage, fire.attacker, fire.zone);
+      if (ship.health <= 0) break;
+    }
+    ship.fires = ship.health > 0 ? ship.fires.filter((fire) => fire.ticksRemaining > 0) : [];
+  }
 
   function createCombatRules(unitTypes) {
     const typeByCode = new Map(unitTypes.map((type) => [type.code, type]));
@@ -117,7 +155,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, resolveSalvo };
   }
 
-  const api = { createCombatRules };
+  const api = { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-78",
-    hit: "images/sounds/hit.mp3?v=navy-78",
-    hit2: "images/sounds/hit-2.mp3?v=navy-78",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-78",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-78`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-79",
+    hit: "images/sounds/hit.mp3?v=navy-79",
+    hit2: "images/sounds/hit-2.mp3?v=navy-79",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-79",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-79`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -40,7 +40,8 @@
   const torpedoRules = window.NAVAL_TORPEDO_RULES;
   const torpedoGeometry = torpedoRules.createGeometry({ width: HEX_WIDTH, height: HEX_HEIGHT, step: COLUMN_STEP });
   const TORPEDO_STEP_MS = 720;
-  const combatRules = window.NAVAL_COMBAT_RULES.createCombatRules(window.NAVAL_UNIT_TYPES);
+  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires } = window.NAVAL_COMBAT_RULES;
+  const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
   const { MIN_AP_SHELL_VELOCITY, hexDistance } = combatRules;
   const unitTypeByCode = new Map(window.NAVAL_UNIT_TYPES.map((type) => [type.code, type]));
@@ -73,6 +74,7 @@
       airUsed: false,
       health: ship.health ?? stats.health,
       maxHealth: ship.health ?? stats.health,
+      fires: [],
       speedKnots: ship.speedKnots ?? null,
       movementRange: ship.movementRange ?? MOVE_RANGE,
       apShellVelocity: ship.apShellVelocity ?? null,
@@ -465,7 +467,8 @@
     positionMarker(marker, shipType.column, shipType.row);
     marker.setAttribute("aria-label", `${shipType.team} ${shipType.code}: ${shipType.label}`);
     const actionSegments = shipType.actions.map((action) => `<i data-action="${action}"></i>`).join("");
-    marker.innerHTML = `<span class="unit-name" aria-hidden="true"></span><span class="map-unit-icon">${renderIcon(shipType.code)}</span><span class="unit-detection-dot" aria-hidden="true"></span><span class="unit-health" aria-hidden="true"><i></i></span><span class="unit-actions" aria-hidden="true">${actionSegments}</span>`;
+    const fireMarkers = FIRE_ZONES.map((zone) => `<span class="unit-fire" data-zone="${zone}" aria-hidden="true" hidden></span>`).join("");
+    marker.innerHTML = `<span class="unit-name" aria-hidden="true"></span><span class="map-unit-icon">${renderIcon(shipType.code)}${fireMarkers}</span><span class="unit-detection-dot" aria-hidden="true"></span><span class="unit-health" aria-hidden="true"><i></i></span><span class="unit-actions" aria-hidden="true">${actionSegments}</span>`;
     const unitName = marker.querySelector(".unit-name");
     unitName.textContent = shipType.label.replace(/^USS\s+/i, "");
     marker.addEventListener("click", (event) => handleUnitClick(event, marker, shipType));
@@ -504,6 +507,9 @@
     const healthPercent = Math.max(0, shipType.health / shipType.maxHealth * 100);
     marker.querySelector(".unit-health i").style.width = `${healthPercent}%`;
     const isSunk = shipType.health <= 0;
+    marker.querySelectorAll(".unit-fire").forEach((flame) => {
+      flame.hidden = isSunk || !shipType.fires.some((fire) => fire.zone === flame.dataset.zone);
+    });
     const isDeathMarker = isSunk && shipType.wreckTurnsRemaining === 0;
     marker.classList.toggle("is-destroyed", isSunk);
     marker.classList.toggle("is-wreck", isSunk && !isDeathMarker);
@@ -1581,7 +1587,7 @@
       target.team === attacker.team && cellKey(target.column, target.row) === key));
   }
 
-  function applyDamage(target, amount, attacker) {
+  function applyDamage(target, amount, attacker, fireZone) {
     const witnesses = target ? ["friendly", "enemy"].filter((team) => visibleToTeam(target, team)) : [];
     const damageDealt = combatRules.applyHullDamage(target, amount, attacker);
     if (!damageDealt) return 0;
@@ -1591,6 +1597,7 @@
       recordEvent(`${target.label}'s Adrenaline Rush activated: +1 salvo per turn.`, [], [target.team]);
     }
     if (target.health === 0) {
+      target.fires = [];
       target.sunkTurn = battleFlow.turn;
       target.knownSunkTeams = witnesses;
       target.wreckClassification = unitTypeByCode.get(target.code)?.wreck || "Heavy";
@@ -1602,7 +1609,11 @@
     if (selectedUnit?.id === target.id) {
       updateDetailPanel(target, target.health > 0 ? `Hit for ${damageDealt} damage` : "Unit destroyed");
     }
-    recordEvent(`${attacker.label} dealt ${damageDealt} damage to ${target.label} (${target.health}/${target.maxHealth} HP).`, [attacker, target]);
+    if (fireZone) {
+      recordEvent(`Fire at ${target.label}'s ${fireZone} dealt ${damageDealt} damage (${target.health}/${target.maxHealth} HP).`, [], witnesses);
+    } else {
+      recordEvent(`${attacker.label} dealt ${damageDealt} damage to ${target.label} (${target.health}/${target.maxHealth} HP).`, [attacker, target]);
+    }
     if (target.health === 0) recordEvent(`${target.label} sunk at ${coordinateLabel(target.column, target.row)}.`, [], witnesses);
     return damageDealt;
   }
@@ -1759,6 +1770,11 @@
     ], { duration: 550, easing: "ease-out", fill: "forwards" });
     if (navalTarget && hit && navalTarget.health > 0) {
       salvo.damageDealt = applyDamage(navalTarget, salvo.totalDamage, shipType);
+      const newFires = startSalvoFires(shipType, navalTarget, salvo, battleFlow);
+      for (const fire of newFires) {
+        recordEvent(`Fire started at ${navalTarget.label}'s ${fire.zone}.`, [navalTarget]);
+      }
+      if (newFires.length) refreshUnitDisplay(navalTarget);
       showDamagePopup(destination, salvo.damageDealt);
     }
     await impactAnimation.finished;
@@ -2099,6 +2115,14 @@
     refreshLogVisibility();
   }
 
+  function resolvePhaseFires() {
+    for (const ship of shipTypes) {
+      if (!ship.fires.length || ship.team !== battleFlow.activeTeam) continue;
+      tickFires(ship, battleFlow, applyDamage);
+      refreshUnitDisplay(ship);
+    }
+  }
+
   async function advancePhase() {
     if (isAnimating || setupMode || terrainMode) return;
     map.querySelectorAll(".radar-sweep").forEach((sweep) => sweep.remove());
@@ -2108,12 +2132,14 @@
     nextTurnButton.disabled = true;
     try {
       await advanceTorpedoes(battleFlow.activeTeam);
+      resolvePhaseFires();
       let turnEnded = battleFlow.advance();
       recordEvent(`${battleFlow.phase === "green" ? "Green" : "Red"} phase began.`);
       if (concealmentDemo && battleFlow.phase === "red") {
         // AI integration point: red ends immediately, but its torpedoes still advance.
         // The player's view remains green throughout the red phase.
         await advanceTorpedoes("enemy");
+        resolvePhaseFires();
         recordEvent("Red phase ended (AI placeholder).");
         turnEnded = battleFlow.advance();
       }
