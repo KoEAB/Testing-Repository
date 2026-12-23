@@ -2371,6 +2371,7 @@ p {
   cursor: grab;
   scrollbar-color: rgba(154, 183, 207, 0.32) rgba(3, 13, 23, 0.5);
   scrollbar-width: thin;
+  -webkit-touch-callout: none;
   touch-action: none;
 }
 
@@ -2387,6 +2388,7 @@ p {
 
 .hex-map-stage {
   position: relative;
+  transform-origin: top left;
   overflow: clip;
   user-select: none;
   /* Keep the viewport's grabbing cursor change out of the hex grid. */
@@ -2408,19 +2410,19 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-85") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-86") -32px -56px repeat;
 }
 
 .hex-map.is-overview .hex-cell span { display: none; }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-85");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-85");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-86");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-86");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-85");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-86");
 }
 
 .hex-cell {
@@ -2458,8 +2460,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-85"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-85"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-86"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-86"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -3440,6 +3442,7 @@ p {
   .unit-detail-panel {
     right: 14px;
     bottom: 118px;
+    max-height: calc(100% - 244px);
     width: calc(100% - 28px);
     padding: 14px 16px 16px;
   }

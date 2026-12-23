@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-85",
-    hit: "images/sounds/hit.mp3?v=navy-85",
-    hit2: "images/sounds/hit-2.mp3?v=navy-85",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-85",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-85`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-86",
+    hit: "images/sounds/hit.mp3?v=navy-86",
+    hit2: "images/sounds/hit-2.mp3?v=navy-86",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-86",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-86`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -427,8 +427,12 @@
         tile.tabIndex = -1;
         if (terrain === "land") tile.setAttribute("aria-disabled", "true");
         tile.setAttribute("aria-label", `${coordinateLabel(column, row)} · ${terrain}`);
-        tile.addEventListener("mouseenter", () => previewMovementFacing(key));
-        tile.addEventListener("mouseleave", restoreCommittedFacing);
+        tile.addEventListener("pointerenter", (event) => {
+          if (event.pointerType !== "touch") previewMovementFacing(key);
+        });
+        tile.addEventListener("pointerleave", (event) => {
+          if (event.pointerType !== "touch") restoreCommittedFacing();
+        });
         tile.addEventListener("click", () => handleTileClick(key));
         tile.addEventListener("contextmenu", (event) => handleTileRightClick(event, key));
         tileElements.set(key, tile);
@@ -499,8 +503,12 @@
     unitName.textContent = shipType.label.replace(/^USS\s+/i, "");
     marker.addEventListener("click", (event) => handleUnitClick(event, marker, shipType));
     marker.addEventListener("contextmenu", (event) => beginAttackMode(event, marker, shipType));
-    marker.addEventListener("mouseenter", () => previewMovementFacing(cellKey(shipType.column, shipType.row)));
-    marker.addEventListener("mouseleave", clearTorpedoPreview);
+    marker.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "touch") previewMovementFacing(cellKey(shipType.column, shipType.row));
+    });
+    marker.addEventListener("pointerleave", (event) => {
+      if (event.pointerType !== "touch") clearTorpedoPreview();
+    });
     unitElements.set(shipType.id, marker);
     map.appendChild(marker);
     refreshUnitDisplay(shipType);
@@ -2224,17 +2232,21 @@
     renderDeveloperLists();
   }
 
-  function setScale(nextScale, { preserveAnchor = true, cursor } = {}) {
+  function clampScale(nextScale, width, height) {
+    const fitScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT) * 0.96;
+    return Math.min(MAX_SCALE, Math.max(fitScale * MIN_FIT_RATIO, Math.round(nextScale * 10000) / 10000));
+  }
+
+  function setScale(nextScale, { preserveAnchor = true, cursor, mapPoint } = {}) {
     if (dragState) stopDragging();
     const width = viewport.clientWidth;
     const height = viewport.clientHeight;
     const bounds = cursor ? viewport.getBoundingClientRect() : null;
     const anchorX = cursor ? cursor.clientX - bounds.left - viewport.clientLeft : width / 2;
     const anchorY = cursor ? cursor.clientY - bounds.top - viewport.clientTop : height / 2;
-    const mapX = (viewport.scrollLeft + anchorX - (parseFloat(map.style.left) || 0)) / scale;
-    const mapY = (viewport.scrollTop + anchorY - (parseFloat(map.style.top) || 0)) / scale;
-    const fitScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT) * 0.96;
-    scale = Math.min(MAX_SCALE, Math.max(fitScale * MIN_FIT_RATIO, Math.round(nextScale * 10000) / 10000));
+    const mapX = mapPoint?.x ?? (viewport.scrollLeft + anchorX - (parseFloat(map.style.left) || 0)) / scale;
+    const mapY = mapPoint?.y ?? (viewport.scrollTop + anchorY - (parseFloat(map.style.top) || 0)) / scale;
+    scale = clampScale(nextScale, width, height);
     const scaledWidth = MAP_WIDTH * scale;
     const scaledHeight = MAP_HEIGHT * scale;
     // Give both axes some room to pan, even when the entire map fits on screen.
@@ -2283,6 +2295,159 @@
     }
     viewport.classList.remove("is-dragging");
     if (viewport.hasPointerCapture(drag.pointerId)) viewport.releasePointerCapture(drag.pointerId);
+  }
+
+  function bindTouchControls() {
+    const fingers = new Map();
+    const tapSlop = 8;
+    const holdDelay = 450;
+    let gesture = null;
+    let holdTimer = 0;
+    let pinchFrame = 0;
+    let touchInput = false;
+    let firstTouch = true;
+
+    function measurePinch() {
+      const [a, b] = fingers.values();
+      return {
+        clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2,
+        distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+      };
+    }
+
+    function updatePinch(commit = false) {
+      pinchFrame = 0;
+      const cursor = measurePinch();
+      const next = clampScale(scale * cursor.distance / gesture.distance, gesture.width, gesture.height);
+      const { mapPoint, rect } = gesture;
+      if (commit) {
+        stage.style.transform = "";
+        stage.style.willChange = "";
+        setScale(next, { cursor, mapPoint });
+        return;
+      }
+      // Preview on one layer. Resize the scroll area and rasterize at the
+      // final resolution only when the pinch ends.
+      const ratio = next / scale;
+      const x = cursor.clientX - rect.left - gesture.x * ratio;
+      const y = cursor.clientY - rect.top - gesture.y * ratio;
+      stage.style.transform = `translate(${x}px, ${y}px) scale(${ratio})`;
+    }
+
+    function finishPinch() {
+      if (gesture?.kind !== "pinch") return;
+      cancelAnimationFrame(pinchFrame);
+      updatePinch(true);
+    }
+
+    function startGesture(allowTap) {
+      clearTimeout(holdTimer);
+      if (gesture?.kind === "preview") restoreCommittedFacing();
+      if (fingers.size >= 2) {
+        const { clientX, clientY, distance } = measurePinch();
+        const mapRect = map.getBoundingClientRect();
+        const rect = stage.getBoundingClientRect();
+        // Lock the original map point to the moving midpoint, even as the fingers drift.
+        stage.style.willChange = "transform";
+        gesture = { kind: "pinch", rect, distance, width: viewport.clientWidth, height: viewport.clientHeight,
+          x: clientX - rect.left, y: clientY - rect.top,
+          mapPoint: { x: (clientX - mapRect.left) / scale, y: (clientY - mapRect.top) / scale } };
+      } else if (fingers.size === 1) {
+        const [finger] = fingers.values();
+        gesture = { kind: allowTap ? "tap" : "pan", ...finger, left: viewport.scrollLeft, top: viewport.scrollTop };
+        if (allowTap && finger.target) holdTimer = setTimeout(holdTarget, holdDelay);
+      } else {
+        gesture = null;
+      }
+    }
+
+    function holdTarget() {
+      const target = gesture.target;
+      gesture.kind = "hold";
+      if (!map.contains(target)) return;
+      const key = target.dataset.cell;
+      if (!terrainMode && key && (mode === "aim" || mode === "torpedo")) {
+        gesture.kind = "preview";
+        previewMovementFacing(key);
+      } else if (!terrainMode && key && (mode !== "move" || !reachableState?.distance.has(key))) {
+        // Resting on empty water must not lock out a subsequent drag.
+        gesture.kind = "pan";
+      } else {
+        // Reuse the same permission checks and orders as a mouse right-click.
+        target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+        if (terrainMode) gesture.kind = "paint";
+      }
+    }
+
+    // Route taps explicitly. Don't let a browser-generated click or long-press
+    // menu issue a second order after a pinch, drag, or hold.
+    function suppressCompatibilityEvent(event) {
+      if (!event.isTrusted || (!touchInput && event.pointerType !== "touch")) return;
+      if (event.type === "click" && event.detail === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    // A hold may open a panel directly under the finger before release.
+    viewport.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    viewport.addEventListener("click", suppressCompatibilityEvent, true);
+    viewport.addEventListener("contextmenu", suppressCompatibilityEvent, true);
+
+    viewport.addEventListener("pointerdown", (event) => {
+      touchInput = event.pointerType === "touch";
+      if (!touchInput) return;
+      event.preventDefault();
+      if (firstTouch && viewport.clientWidth <= 760 && detailPanel.hidden && !detailPanel.classList.contains("is-collapsed")) {
+        detailCollapse.click();
+      }
+      firstTouch = false;
+      viewport.setPointerCapture(event.pointerId);
+      finishPinch();
+      fingers.set(event.pointerId, {
+        x: event.clientX, y: event.clientY, target: event.target.closest(".hex-cell, .map-unit")
+      });
+      startGesture(fingers.size === 1 && event.isPrimary);
+    });
+    viewport.addEventListener("pointermove", (event) => {
+      const finger = fingers.get(event.pointerId);
+      if (!finger) return;
+      finger.x = event.clientX;
+      finger.y = event.clientY;
+      if (gesture.kind === "pinch") {
+        if (!pinchFrame) pinchFrame = requestAnimationFrame(() => updatePinch());
+        return;
+      }
+      const dx = finger.x - gesture.x;
+      const dy = finger.y - gesture.y;
+      if (gesture.kind === "tap" && Math.hypot(dx, dy) >= tapSlop) {
+        clearTimeout(holdTimer);
+        gesture.kind = "pan";
+      }
+      if (gesture.kind === "pan") {
+        viewport.scrollTo(gesture.left - dx, gesture.top - dy);
+      } else if (gesture.kind === "paint" || gesture.kind === "preview") {
+        const tile = document.elementFromPoint(finger.x, finger.y)?.closest(".hex-cell");
+        if (tile === gesture.target) return;
+        gesture.target = tile;
+        if (gesture.kind === "preview") restoreCommittedFacing();
+        if (!tile) return;
+        if (gesture.kind === "paint") paintTerrain(tile.dataset.cell);
+        else previewMovementFacing(tile.dataset.cell);
+      }
+    });
+    function finishTouch(event) {
+      if (!fingers.has(event.pointerId)) return;
+      const released = event.type === "pointerup";
+      finishPinch();
+      const tap = released && gesture.kind === "tap" &&
+        Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < tapSlop;
+      const target = gesture.target;
+      fingers.delete(event.pointerId);
+      startGesture(false);
+      if (tap && target && map.contains(target)) target.click();
+    }
+    viewport.addEventListener("pointerup", finishTouch);
+    viewport.addEventListener("pointercancel", finishTouch);
+    viewport.addEventListener("lostpointercapture", finishTouch);
   }
 
   function clampDetailPanel() {
@@ -2426,6 +2591,7 @@
       if (ship) showSunkDetails(ship);
     }
   });
+  bindTouchControls();
   viewport.addEventListener("contextmenu", (event) => event.preventDefault());
   viewport.addEventListener("wheel", (event) => {
     event.preventDefault();
@@ -2440,7 +2606,7 @@
     else if (event.key === "Escape") deselectUnit();
   });
   viewport.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0 || event.target.closest(".map-unit")) return;
+    if (event.pointerType === "touch" || !event.isPrimary || event.button !== 0 || event.target.closest(".map-unit")) return;
     const maxLeft = viewport.scrollWidth - viewport.clientWidth;
     const maxTop = viewport.scrollHeight - viewport.clientHeight;
     dragState = {
