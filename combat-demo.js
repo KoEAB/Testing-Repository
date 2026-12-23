@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-81",
-    hit: "images/sounds/hit.mp3?v=navy-81",
-    hit2: "images/sounds/hit-2.mp3?v=navy-81",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-81",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-81`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-82",
+    hit: "images/sounds/hit.mp3?v=navy-82",
+    hit2: "images/sounds/hit-2.mp3?v=navy-82",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-82",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-82`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -2184,32 +2184,38 @@
     renderDeveloperLists();
   }
 
-  function setScale(nextScale, preserveCenter = true) {
+  function setScale(nextScale, { preserveAnchor = true, cursor } = {}) {
     if (dragState) stopDragging();
     const width = viewport.clientWidth;
     const height = viewport.clientHeight;
-    const centerX = (viewport.scrollLeft + width / 2 - (parseFloat(map.style.left) || 0)) / scale;
-    const centerY = (viewport.scrollTop + height / 2 - (parseFloat(map.style.top) || 0)) / scale;
+    const bounds = cursor ? viewport.getBoundingClientRect() : null;
+    const anchorX = cursor ? cursor.clientX - bounds.left - viewport.clientLeft : width / 2;
+    const anchorY = cursor ? cursor.clientY - bounds.top - viewport.clientTop : height / 2;
+    const mapX = (viewport.scrollLeft + anchorX - (parseFloat(map.style.left) || 0)) / scale;
+    const mapY = (viewport.scrollTop + anchorY - (parseFloat(map.style.top) || 0)) / scale;
     const fitScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT) * 0.96;
     scale = Math.min(MAX_SCALE, Math.max(fitScale * MIN_FIT_RATIO, Math.round(nextScale * 10000) / 10000));
     const scaledWidth = MAP_WIDTH * scale;
     const scaledHeight = MAP_HEIGHT * scale;
     stage.style.width = `${Math.max(width, scaledWidth)}px`;
     stage.style.height = `${Math.max(height, scaledHeight)}px`;
-    const mapLeft = Math.max(0, (width - scaledWidth) / 2);
-    const mapTop = Math.max(0, (height - scaledHeight) / 2);
+    const targetLeft = anchorX - mapX * scale;
+    const targetTop = anchorY - mapY * scale;
+    // When the map fits on an axis, use the available space to keep the cursor anchored.
+    const mapLeft = Math.max(0, cursor ? Math.min(width - scaledWidth, targetLeft) : (width - scaledWidth) / 2);
+    const mapTop = Math.max(0, cursor ? Math.min(height - scaledHeight, targetTop) : (height - scaledHeight) / 2);
     map.style.left = `${mapLeft}px`;
     map.style.top = `${mapTop}px`;
     map.style.transform = `scale(${scale})`;
-    if (preserveCenter) {
+    if (preserveAnchor) {
       // Finish zooming before the next pointerdown captures the pan origin.
-      viewport.scrollTo(centerX * scale + mapLeft - width / 2, centerY * scale + mapTop - height / 2);
+      viewport.scrollTo(mapLeft - targetLeft, mapTop - targetTop);
     }
   }
 
   function resetView() {
     const fit = Math.min(viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT) * 0.96;
-    setScale(fit, false);
+    setScale(fit, { preserveAnchor: false });
     viewport.scrollTo(0, 0);
   }
 
@@ -2382,7 +2388,7 @@
     event.preventDefault();
     const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1);
     const notches = Math.max(-3, Math.min(3, pixels / 100));
-    setScale(scale * ZOOM_FACTOR ** -notches);
+    setScale(scale * ZOOM_FACTOR ** -notches, { cursor: event });
   }, { passive: false });
   viewport.addEventListener("keydown", (event) => {
     if (event.key === "+" || event.key === "=") setScale(scale * ZOOM_FACTOR);
@@ -2423,7 +2429,7 @@
   viewport.addEventListener("pointerleave", (event) => {
     if (!dragState?.moved) stopDragging(event);
   });
-  window.addEventListener("resize", () => { setScale(scale, false); clampDetailPanel(); clampDeveloperPanel(); });
+  window.addEventListener("resize", () => { setScale(scale, { preserveAnchor: false }); clampDetailPanel(); clampDeveloperPanel(); });
 
   developerType.innerHTML = [...unitTemplates.entries()]
     .map(([templateId, ship]) => `<option value="${templateId}">${templateId.startsWith("uss-") ? ship.label : `${ship.code} · ${ship.label}`}</option>`)
