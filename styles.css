@@ -2366,9 +2366,8 @@ p {
   width: 100%;
   height: 100%;
   overflow: auto;
-  background:
-    radial-gradient(circle at center, rgba(35, 85, 111, 0.14), transparent 62%),
-    #061523;
+  will-change: scroll-position;
+  background: #061523;
   cursor: grab;
   scrollbar-color: rgba(154, 183, 207, 0.32) rgba(3, 13, 23, 0.5);
   scrollbar-width: thin;
@@ -2396,37 +2395,32 @@ p {
 
 .hex-map {
   position: absolute;
-  translate: 0 0;
-  will-change: transform;
   top: 0;
   left: 0;
   overflow: hidden;
   transform-origin: top left;
-  background: var(--map-sea-color, #0b344a);
+  background: var(--ocean-texture) 0 0 / 1024px 1024px var(--map-sea-color);
 }
 
-/* One continuous ocean keeps panning and zooming independent of the tile count. */
+/* One repeating grid for open water. Boundary cells supply the outside edges. */
 .hex-map::before {
   position: absolute;
-  inset: 0;
+  inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background:
-    radial-gradient(ellipse at 75% 40%, transparent 10%, #020c2145 65%, transparent 93%),
-    radial-gradient(ellipse at 16% 70%, #148a913d, transparent 42%),
-    linear-gradient(135deg, #04133233, transparent 35%, #0b617825 68%, #04133244),
-    var(--ocean-texture) 0 0 / 1024px 1024px;
-  opacity: 0.75;
+  background: url("images/terrain/grid.svg?v=navy-85") -32px -56px repeat;
 }
 
+.hex-map.is-overview .hex-cell span { display: none; }
+
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-84");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-84");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-85");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-85");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-84");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-85");
 }
 
 .hex-cell {
@@ -2453,7 +2447,8 @@ p {
 }
 
 /* Highlight the rim independently so tactical colors never hide the terrain. */
-.hex-cell::after {
+.hex-cell:is(.land-hex, .map-edge, .is-reachable, .is-facing-option, .is-attackable, .is-torpedoable,
+    .is-placement, .is-route, .is-unit-selected, .is-designated-target, .is-torpedo-preview)::after {
   position: absolute;
   inset: 0;
   content: "";
@@ -2463,8 +2458,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-84"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-84"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-85"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-85"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);

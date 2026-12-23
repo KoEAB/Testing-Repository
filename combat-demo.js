@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-84",
-    hit: "images/sounds/hit.mp3?v=navy-84",
-    hit2: "images/sounds/hit-2.mp3?v=navy-84",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-84",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-84`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-85",
+    hit: "images/sounds/hit.mp3?v=navy-85",
+    hit2: "images/sounds/hit-2.mp3?v=navy-85",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-85",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-85`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -410,6 +410,7 @@
         const terrain = isLand ? "land" : "sea";
         const tile = document.createElement("button");
         tile.className = `hex-cell ${terrain}-hex`;
+        if (column === 0 || row === 0 || column === COLUMNS - 1 || row === ROWS - 1) tile.classList.add("map-edge");
         if (paintedTerrainCells.get(mapKey)?.has(key)) tile.classList.add("terrain-painted");
         if (terrainEdits.get(mapKey)?.has(key)) {
           tile.classList.add(terrain === "land" ? "terrain-edited-land" : "terrain-edited-sea");
@@ -2246,6 +2247,7 @@
     stage.style.height = `${stageHeight}px`;
     map.style.left = `${mapLeft}px`;
     map.style.top = `${mapTop}px`;
+    map.classList.toggle("is-overview", scale < 0.55);
     map.style.transform = `scale(${scale})`;
     if (preserveAnchor) {
       // Finish zooming before the next pointerdown captures the pan origin.
@@ -2272,10 +2274,10 @@
     if (!drag || (event && event.pointerId !== drag.pointerId)) return;
     dragState = null;
     if (drag.moved) {
-      const ended = event?.type === "pointerup";
-      const { left, top } = panPosition(drag, ended ? event.clientX : drag.latestX, ended ? event.clientY : drag.latestY);
-      map.style.translate = "";
-      viewport.scrollTo(left, top);
+      if (event?.type === "pointerup") {
+        const { left, top } = panPosition(drag, event.clientX, event.clientY);
+        viewport.scrollTo(left, top);
+      }
       ignoreNextTileClick = true;
       window.setTimeout(() => { ignoreNextTileClick = false; }, 0);
     }
@@ -2458,11 +2460,9 @@
       viewport.classList.add("is-dragging");
     }
     if (!drag.moved) return;
-    drag.latestX = event.clientX;
-    drag.latestY = event.clientY;
     const { left, top } = panPosition(drag, event.clientX, event.clientY);
-    // Only update the composited layer here. Commit scroll position on release.
-    map.style.translate = `${drag.scrollLeft - left}px ${drag.scrollTop - top}px`;
+    // Use the viewport's scroll layer instead of moving the entire scaled map.
+    viewport.scrollTo(left, top);
   });
   viewport.addEventListener("pointerup", stopDragging);
   viewport.addEventListener("pointercancel", stopDragging);
