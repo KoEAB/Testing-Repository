@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-88",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-88",
-    hit: "images/sounds/hit.mp3?v=navy-88",
-    hit2: "images/sounds/hit-2.mp3?v=navy-88",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-88",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-88`)
+    controlClick: "images/sounds/control-click.wav?v=navy-89",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-89",
+    hit: "images/sounds/hit.mp3?v=navy-89",
+    hit2: "images/sounds/hit-2.mp3?v=navy-89",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-89",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-89`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1251,6 +1251,7 @@
         isAnimating || selectedUnit.shellType === type) return;
     selectedUnit.shellType = type;
     selectedUnit.gunReloadPending = true;
+    playRandomReloaded();
     showMovementArea(selectedUnit);
     refreshUnitDisplay(selectedUnit);
     updateDetailPanel(selectedUnit, `${type} selected · guns reload next turn`);
@@ -1345,17 +1346,23 @@
       if (marker.classList.contains("is-death-marker")) showSunkDetails(shipType);
       return;
     }
+    const choosingTarget = mode === "attack" || mode === "salvo-skill" || mode === "torpedo";
+    const sameTeam = selectedUnit?.team === shipType.team;
+    if ((choosingTarget || mode === "aim") && sameTeam && selectedUnit.id !== shipType.id) {
+      selectUnit(marker, shipType);
+      return;
+    }
     const key = cellKey(shipType.column, shipType.row);
     if (mode === "aim") {
       if (attackCells.has(key)) confirmFacing(key);
       else deselectUnit();
       return;
     }
-    if ((mode === "attack" || mode === "salvo-skill" || mode === "torpedo") && selectedUnit && shipType.team !== selectedUnit.team && selectedUnit.id !== shipType.id && attackCells.has(key)) {
+    if (choosingTarget && selectedUnit && !sameTeam && attackCells.has(key)) {
       queueAttackAim(key, mode === "torpedo" ? "torpedo" : "gun", mode === "salvo-skill");
       return;
     }
-    if ((mode === "attack" || mode === "salvo-skill" || mode === "torpedo") && selectedUnit && shipType.team === selectedUnit.team) return;
+    if (choosingTarget && sameTeam) return;
     if (!battleFlow.canControl(shipType)) {
       if (inspectedEnemy?.id === shipType.id) deselectUnit();
       else inspectEnemy(marker, shipType);
