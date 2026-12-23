@@ -15,7 +15,7 @@
         <p class="eyebrow">Archive error</p>
         <h1>This vessel is not in the archive.</h1>
         <p>The warship record you requested could not be found.</p>
-        <a class="primary-button" href="shipyard.html?v=navy-86">Return to Shipyard</a>
+        <a class="primary-button" href="shipyard.html?v=navy-87">Return to Shipyard</a>
       </section>
     `;
     return;
@@ -40,7 +40,7 @@
 
       <nav class="character-navigation empty-navigation" aria-label="Browse warships">
         ${renderAdjacentLink(character, -1, "上一项")}
-        <a class="all-characters" href="shipyard.html?v=navy-86">全部档案</a>
+        <a class="all-characters" href="shipyard.html?v=navy-87">全部档案</a>
         ${renderAdjacentLink(character, 1, "下一项")}
       </nav>
     `;
@@ -66,6 +66,8 @@
     .join("");
 
   const combatStats = character.combatStats;
+  const { heFireChance, hePenetrationDamage } = window.NAVAL_COMBAT_RULES;
+  const formatPercent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 });
   function statRows(entries) {
     return `<dl class="combat-stats-grid">${entries.map(([label, value]) =>
       `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
@@ -98,9 +100,13 @@
           <section aria-label="AP ammunition"><h4>AP shells</h4>${statRows([
             ["AP alpha / shell", combatStats.alphaDamage], ["AP shell velocity", `${combatStats.apShellVelocity} m/s`]
           ])}</section>
-          <section aria-label="HE ammunition"><h4>HE shells</h4>${statRows([
-            ["HE alpha / shell", combatStats.heAlphaDamage], ["HE shell velocity", `${combatStats.heShellVelocity} m/s`]
-          ])}</section>
+          <section aria-label="HE ammunition"><h4>High-explosive (HE) shells</h4>${statRows([
+            ["Base damage / shell", combatStats.heAlphaDamage],
+            ["Damage per penetration", `${hePenetrationDamage(combatStats.heAlphaDamage)} HP`],
+            ["Muzzle velocity", `${combatStats.heShellVelocity} m/s`],
+            ["Fire chance per hit", formatPercent.format(heFireChance(combatStats.mainGunCaliberMm))]
+          ])}
+          <p class="stat-ammunition-note">HE hits can start a fire even when they fail to penetrate.</p></section>
         </div>`)}
         ${combatStats.torpedoRange == null ? "" : statGroup("torpedoes", "Torpedoes", [
           ["Torpedoes / launch", combatStats.torpedoCount],
@@ -159,7 +165,7 @@
 
     <nav class="character-navigation" aria-label="Browse warships">
       ${renderAdjacentLink(character, -1, "Previous")}
-      <a class="all-characters" href="shipyard.html?v=navy-86">All profiles</a>
+      <a class="all-characters" href="shipyard.html?v=navy-87">All profiles</a>
       ${renderAdjacentLink(character, 1, "Next")}
     </nav>
   `;
@@ -172,7 +178,7 @@
     const classes = offset < 0 ? "adjacent-link previous-link" : "adjacent-link next-link";
 
     return `
-      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-86">
+      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-87">
         <span>${label}</span>
         <strong>${offset < 0 ? `${arrow} ${adjacent.name}` : `${adjacent.name} ${arrow}`}</strong>
       </a>

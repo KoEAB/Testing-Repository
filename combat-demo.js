@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-86",
-    hit: "images/sounds/hit.mp3?v=navy-86",
-    hit2: "images/sounds/hit-2.mp3?v=navy-86",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-86",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-86`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-87",
+    hit: "images/sounds/hit.mp3?v=navy-87",
+    hit2: "images/sounds/hit-2.mp3?v=navy-87",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-87",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-87`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -158,13 +158,8 @@
   const detailPortrait = document.querySelector("#unit-detail-portrait");
   const profilesByName = new Map(window.CHARACTERS.filter((profile) => !profile.placeholder).map((profile) => [profile.name, profile]));
   const detailCategory = document.querySelector("#unit-detail-category");
-  const detailPosition = document.querySelector("#unit-detail-position");
   const detailHealth = document.querySelector("#unit-detail-health");
-  const detailConcealment = document.querySelector("#unit-detail-concealment");
-  const detailMovement = document.querySelector("#unit-detail-movement");
-  const detailAttack = document.querySelector("#unit-detail-attack");
   const detailAmmo = document.querySelector("#unit-detail-ammo");
-  const detailGunArcs = document.querySelector("#unit-detail-gun-arcs");
   const detailSalvo = document.querySelector("#unit-detail-salvo");
   const detailLastSalvo = document.querySelector("#unit-detail-last-salvo");
   const detailTorpedo = document.querySelector("#unit-detail-torpedo");
@@ -1074,18 +1069,8 @@
     detailName.textContent = shipType.label;
     updateDetailPortrait(shipType.label);
     detailCategory.textContent = unitTypeByCode.get(shipType.code).label;
-    detailPosition.textContent = coordinateLabel(shipType.column, shipType.row);
     detailHealth.textContent = `${shipType.health} / ${shipType.maxHealth}`;
-    detailConcealment.textContent = `${shipType.concealmentRange} hexes · ${unitElements.get(shipType.id)?.classList.contains("is-detected") ? "Detected" : "Undetected"}`;
-    detailMovement.textContent = shipType.moved ? "Spent" : `Ready · ${shipType.movementRange} hexes`;
-    const shotsRemaining = shipType.gunAttacksRemaining;
-    detailAttack.textContent = canAttack
-      ? (shipType.gunReloadPending ? `Reloading · ready next turn · ${shipType.gunRange} tiles`
-        : shotsRemaining > 0 ? `Ready · ${shipType.gunRange} tiles · ${shotsRemaining} shot${shotsRemaining === 1 ? "" : "s"}` : `Spent · ${shipType.gunRange} tiles`)
-      : "Unavailable";
     detailAmmo.textContent = canAttack ? `${shipType.shellType} loaded${shipType.gunReloadPending ? " · reloading" : ""}` : "Unavailable";
-    detailGunArcs.textContent = shipType.forwardFiringAngle == null ? "Not specified"
-      : `FFA ${shipType.forwardFiringAngle}° · BFA ${shipType.backwardFiringAngle}°`;
     detailSalvo.textContent = canAttack ? `${shipType.shellType} · ${shipType.shellCount} shells · ${loadedAlpha(shipType)} alpha each` : "Unavailable";
     detailLastSalvo.textContent = shipType.lastSalvo ? summarizeSalvo(shipType.lastSalvo) : "—";
     detailTorpedo.textContent = canTorpedo
@@ -1101,14 +1086,11 @@
     // An opposing contact exposes ship characteristics, not its private action state.
     const privateState = developerMode || shipType.team === battleFlow.viewTeam;
     if (!privateState) {
-      detailMovement.textContent = `${shipType.movementRange} hexes per turn`;
-      detailAttack.textContent = `${shipType.gunRange} tiles · ${shipType.gunAttacksPerTurn} salvos per turn`;
       detailTorpedo.textContent = `${shipType.torpedoRange} tiles`;
       detailSalvo.textContent = `${shipType.shellCount} shells · AP ${shipType.alphaDamage} / HE ${shipType.heAlphaDamage} alpha`;
     }
     detailSalvo.previousElementSibling.textContent = privateState ? "Loaded salvo" : "Salvo";
     [detailAmmo, detailLastSalvo].forEach((field) => { field.parentElement.hidden = !canAttack || !privateState; });
-    detailConcealment.textContent = privateState ? detailConcealment.textContent : `${shipType.concealmentRange} hexes`;
     const skillsRow = detailPanel.querySelector("#unit-detail-skills-row");
     skillsRow.hidden = shipType.skills.length === 0;
     const skillStatuses = detailPanel.querySelector("#unit-detail-skills");
@@ -1391,8 +1373,6 @@
     const marker = unitElements.get(shipType.id);
     marker?.classList.add("is-selected");
     updateDetailPanel(shipType, `Sunk on turn ${shipType.sunkTurn}`);
-    detailMovement.textContent = "Sunk";
-    detailAttack.textContent = "Unavailable";
     detailTorpedo.textContent = "Unavailable";
     gunOrderButton.hidden = true;
     torpedoOrderButton.hidden = true;
