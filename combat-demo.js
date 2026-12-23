@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-82",
-    hit: "images/sounds/hit.mp3?v=navy-82",
-    hit2: "images/sounds/hit-2.mp3?v=navy-82",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-82",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-82`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-83",
+    hit: "images/sounds/hit.mp3?v=navy-83",
+    hit2: "images/sounds/hit-2.mp3?v=navy-83",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-83",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-83`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -31,6 +31,8 @@
   const MIN_FIT_RATIO = 0.9;
   const MAX_SCALE = 2.2;
   const ZOOM_FACTOR = 1.08;
+  const PAN_MARGIN_RATIO = 0.12;
+  const MAX_PAN_MARGIN = 120;
   const MOVE_RANGE = 5;
   const AIM_RANGE = 3;
   const ATTACK_RANGE = 7;
@@ -2197,26 +2199,28 @@
     scale = Math.min(MAX_SCALE, Math.max(fitScale * MIN_FIT_RATIO, Math.round(nextScale * 10000) / 10000));
     const scaledWidth = MAP_WIDTH * scale;
     const scaledHeight = MAP_HEIGHT * scale;
-    stage.style.width = `${Math.max(width, scaledWidth)}px`;
-    stage.style.height = `${Math.max(height, scaledHeight)}px`;
-    const targetLeft = anchorX - mapX * scale;
-    const targetTop = anchorY - mapY * scale;
-    // When the map fits on an axis, use the available space to keep the cursor anchored.
-    const mapLeft = Math.max(0, cursor ? Math.min(width - scaledWidth, targetLeft) : (width - scaledWidth) / 2);
-    const mapTop = Math.max(0, cursor ? Math.min(height - scaledHeight, targetTop) : (height - scaledHeight) / 2);
+    // Give both axes some room to pan, even when the entire map fits on screen.
+    const margin = Math.min(MAX_PAN_MARGIN, Math.round(Math.min(width, height) * PAN_MARGIN_RATIO));
+    const stageWidth = Math.max(width, scaledWidth) + 2 * margin;
+    const stageHeight = Math.max(height, scaledHeight) + 2 * margin;
+    const mapLeft = (stageWidth - scaledWidth) / 2;
+    const mapTop = (stageHeight - scaledHeight) / 2;
+    stage.style.width = `${stageWidth}px`;
+    stage.style.height = `${stageHeight}px`;
     map.style.left = `${mapLeft}px`;
     map.style.top = `${mapTop}px`;
     map.style.transform = `scale(${scale})`;
     if (preserveAnchor) {
       // Finish zooming before the next pointerdown captures the pan origin.
-      viewport.scrollTo(mapLeft - targetLeft, mapTop - targetTop);
+      viewport.scrollTo(mapLeft + mapX * scale - anchorX, mapTop + mapY * scale - anchorY);
+    } else {
+      viewport.scrollTo((stageWidth - width) / 2, (stageHeight - height) / 2);
     }
   }
 
   function resetView() {
     const fit = Math.min(viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT) * 0.96;
     setScale(fit, { preserveAnchor: false });
-    viewport.scrollTo(0, 0);
   }
 
   function panPosition(drag, x, y) {
@@ -2429,7 +2433,7 @@
   viewport.addEventListener("pointerleave", (event) => {
     if (!dragState?.moved) stopDragging(event);
   });
-  window.addEventListener("resize", () => { setScale(scale, { preserveAnchor: false }); clampDetailPanel(); clampDeveloperPanel(); });
+  window.addEventListener("resize", () => { setScale(scale); clampDetailPanel(); clampDeveloperPanel(); });
 
   developerType.innerHTML = [...unitTemplates.entries()]
     .map(([templateId, ship]) => `<option value="${templateId}">${templateId.startsWith("uss-") ? ship.label : `${ship.code} · ${ship.label}`}</option>`)
