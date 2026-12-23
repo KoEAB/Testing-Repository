@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-80",
-    hit: "images/sounds/hit.mp3?v=navy-80",
-    hit2: "images/sounds/hit-2.mp3?v=navy-80",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-80",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-80`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-81",
+    hit: "images/sounds/hit.mp3?v=navy-81",
+    hit2: "images/sounds/hit-2.mp3?v=navy-81",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-81",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-81`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -2186,35 +2186,31 @@
 
   function setScale(nextScale, preserveCenter = true) {
     if (dragState) stopDragging();
-    const oldScale = scale;
-    const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - (parseFloat(map.style.left) || 0)) / oldScale;
-    const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - (parseFloat(map.style.top) || 0)) / oldScale;
-    const fitScale = Math.min(viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT) * 0.96;
+    const width = viewport.clientWidth;
+    const height = viewport.clientHeight;
+    const centerX = (viewport.scrollLeft + width / 2 - (parseFloat(map.style.left) || 0)) / scale;
+    const centerY = (viewport.scrollTop + height / 2 - (parseFloat(map.style.top) || 0)) / scale;
+    const fitScale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT) * 0.96;
     scale = Math.min(MAX_SCALE, Math.max(fitScale * MIN_FIT_RATIO, Math.round(nextScale * 10000) / 10000));
     const scaledWidth = MAP_WIDTH * scale;
     const scaledHeight = MAP_HEIGHT * scale;
-    stage.style.width = `${Math.max(viewport.clientWidth, scaledWidth)}px`;
-    stage.style.height = `${Math.max(viewport.clientHeight, scaledHeight)}px`;
-    const mapLeft = Math.max(0, (viewport.clientWidth - scaledWidth) / 2);
-    const mapTop = Math.max(0, (viewport.clientHeight - scaledHeight) / 2);
+    stage.style.width = `${Math.max(width, scaledWidth)}px`;
+    stage.style.height = `${Math.max(height, scaledHeight)}px`;
+    const mapLeft = Math.max(0, (width - scaledWidth) / 2);
+    const mapTop = Math.max(0, (height - scaledHeight) / 2);
     map.style.left = `${mapLeft}px`;
     map.style.top = `${mapTop}px`;
     map.style.transform = `scale(${scale})`;
     if (preserveCenter) {
-      requestAnimationFrame(() => {
-        viewport.scrollLeft = centerX * scale + mapLeft - viewport.clientWidth / 2;
-        viewport.scrollTop = centerY * scale + mapTop - viewport.clientHeight / 2;
-      });
+      // Finish zooming before the next pointerdown captures the pan origin.
+      viewport.scrollTo(centerX * scale + mapLeft - width / 2, centerY * scale + mapTop - height / 2);
     }
   }
 
   function resetView() {
     const fit = Math.min(viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT) * 0.96;
     setScale(fit, false);
-    requestAnimationFrame(() => {
-      viewport.scrollLeft = Math.max(0, (MAP_WIDTH * scale - viewport.clientWidth) / 2);
-      viewport.scrollTop = Math.max(0, (MAP_HEIGHT * scale - viewport.clientHeight) / 2);
-    });
+    viewport.scrollTo(0, 0);
   }
 
   function panPosition(drag, x, y) {
@@ -2228,7 +2224,6 @@
     const drag = dragState;
     if (!drag || (event && event.pointerId !== drag.pointerId)) return;
     dragState = null;
-    if (drag.frame) cancelAnimationFrame(drag.frame);
     if (drag.moved) {
       const ended = event?.type === "pointerup";
       const { left, top } = panPosition(drag, ended ? event.clientX : drag.latestX, ended ? event.clientY : drag.latestY);
@@ -2409,7 +2404,8 @@
     if (!drag || event.pointerId !== drag.pointerId) return;
     const deltaX = event.clientX - drag.x;
     const deltaY = event.clientY - drag.y;
-    if (!drag.moved && Math.abs(deltaX) + Math.abs(deltaY) > 5) {
+    const threshold = event.pointerType === "mouse" ? 2 : 5;
+    if (!drag.moved && Math.abs(deltaX) + Math.abs(deltaY) >= threshold) {
       drag.moved = true;
       viewport.setPointerCapture(event.pointerId);
       viewport.classList.add("is-dragging");
@@ -2417,12 +2413,9 @@
     if (!drag.moved) return;
     drag.latestX = event.clientX;
     drag.latestY = event.clientY;
-    if (!drag.frame) drag.frame = requestAnimationFrame(() => {
-      drag.frame = 0;
-      const { left, top } = panPosition(drag, drag.latestX, drag.latestY);
-      // Move the scaled map as one layer and commit the scroll position on release.
-      map.style.translate = `${drag.scrollLeft - left}px ${drag.scrollTop - top}px 0`;
-    });
+    const { left, top } = panPosition(drag, event.clientX, event.clientY);
+    // Only update the composited layer here. Commit scroll position on release.
+    map.style.translate = `${drag.scrollLeft - left}px ${drag.scrollTop - top}px`;
   });
   viewport.addEventListener("pointerup", stopDragging);
   viewport.addEventListener("pointercancel", stopDragging);
