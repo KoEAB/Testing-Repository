@@ -7,6 +7,8 @@
   --surface: #0b1b2c;
   --line: rgba(154, 183, 207, 0.18);
   --gold: #d7b568;
+  --corner-radius: 5px;
+  --small-corner-radius: 3px;
   --friendly-unit-color: #79d99a;
   --enemy-unit-color: #ed625a;
   --character-accent: var(--gold);
@@ -17,6 +19,38 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Rectangular controls, cards, portraits and panels share the toolbar radius. */
+:where(button:not(.hex-cell, .map-unit, .map-torpedo), input, select, textarea),
+.back-link,
+.primary-button,
+.start-button,
+.all-characters,
+.filter-active-count,
+.filter-panel,
+.filter-empty,
+.character-card,
+.portrait-placeholder,
+.portrait-layer,
+.detail-ship-art,
+.trait,
+.combat-stat-group,
+.ability-icon,
+.lobby-hero,
+.lobby-card,
+.section-art-placeholder,
+.section-empty-box,
+.combat-demo-card,
+.combat-map-heading > div:first-child,
+.combat-turn-hud > a,
+.turn-counter,
+.developer-panel,
+.map-footer-strip,
+.combat-log-panel,
+.unit-detail-panel,
+.unit-detail-identity > span {
+  border-radius: var(--corner-radius);
 }
 
 html {
@@ -128,10 +162,17 @@ a {
   display: flex;
   align-items: center;
   gap: 12px;
-  transition: color 180ms ease;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  transition: color 180ms ease, border-color 180ms ease;
 }
 
-.back-link:hover {
+.back-link:hover,
+.back-link:focus-visible {
+  border-color: var(--gold);
   color: var(--ink);
 }
 
@@ -209,7 +250,6 @@ p {
   min-height: 42px;
   padding: 9px 12px;
   border: 1px solid rgba(154, 183, 207, 0.34);
-  border-radius: 0;
   background: rgba(8, 24, 39, 0.88);
   color: var(--ink);
   font-family: var(--sans);
@@ -588,7 +628,7 @@ p {
   width: 100%;
   height: 100%;
   border: 0;
-  border-radius: 0;
+  border-radius: inherit;
   background:
     linear-gradient(#66869b, #66869b) top / 100% 2.5%,
     linear-gradient(#354e60, #354e60) bottom / 100% 2.5%,
@@ -651,7 +691,6 @@ p {
 }
 
 .card-content h2 {
-  padding-right: 18px;
   margin-bottom: 6px;
   font-family: var(--serif);
   font-size: clamp(16px, 1.35vw, 21px);
@@ -696,13 +735,6 @@ p {
   letter-spacing: 0.06em;
 }
 
-.character-card .card-portrait-number {
-  top: 14px;
-  right: 15px;
-  z-index: 3;
-  font-size: 9px;
-}
-
 .empty-card .card-content h2 {
   color: #c1d0da;
   letter-spacing: 0.08em;
@@ -710,21 +742,6 @@ p {
 
 .empty-card .card-specs dd {
   color: var(--faint);
-}
-
-.card-arrow {
-  position: absolute;
-  top: 15px;
-  right: 13px;
-  color: var(--faint);
-  transition:
-    color 180ms ease,
-    transform 180ms ease;
-}
-
-.character-card:hover .card-arrow {
-  color: var(--accent);
-  transform: translate(3px, -3px);
 }
 
 .selection-hint {
@@ -816,14 +833,6 @@ p {
   background-size: 72px 72px, 72px 72px, auto, auto, auto;
 }
 
-.detail-page .brand {
-  font-size: 13px;
-}
-
-.detail-page .back-link {
-  font-size: 11px;
-}
-
 .detail-page .site-footer {
   font-size: 10px;
 }
@@ -866,15 +875,6 @@ p {
 .detail-monogram {
   color: rgba(var(--character-rgb), 0.25);
   font-size: clamp(80px, 10vw, 150px);
-}
-
-.portrait-number {
-  position: absolute;
-  top: 22px;
-  right: 24px;
-  color: var(--character-accent);
-  font-family: var(--serif);
-  font-size: 15px;
 }
 
 .detail-intro {
@@ -1317,14 +1317,6 @@ p {
 
   .filter-chip {
     min-width: 56px;
-  }
-
-  .detail-header .brand > span:last-child {
-    display: none;
-  }
-
-  .back-link {
-    font-size: 8px;
   }
 
   .detail-intro h1 {
@@ -2036,6 +2028,7 @@ p {
 }
 
 .combat-turn-hud button kbd {
+  border-radius: var(--small-corner-radius);
   padding: 3px 6px;
   border: 1px solid var(--gold);
   color: var(--gold);
@@ -2400,17 +2393,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-89") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-90") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-89");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-89");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-90");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-90");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-89");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-90");
 }
 
 .hex-cell {
@@ -2448,8 +2441,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-89"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-89"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-90"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-90"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2680,6 +2673,7 @@ p {
 }
 
 .unit-health {
+  border-radius: var(--small-corner-radius);
   position: absolute;
   right: 9px;
   bottom: 7px;
@@ -2704,6 +2698,7 @@ p {
 }
 
 .unit-actions {
+  border-radius: var(--small-corner-radius);
   position: absolute;
   right: 9px;
   bottom: -2px;
@@ -2951,7 +2946,7 @@ p {
   height: 44px;
   padding: 0;
   border: 1px solid var(--gold);
-  border-radius: 5px;
+  border-radius: var(--corner-radius);
   background: rgba(3, 13, 23, 0.94);
   color: var(--ink);
   cursor: pointer;
@@ -2985,8 +2980,9 @@ p {
 
 .combat-skills .consumable-button[hidden] { display: none; }
 .unit-skill-status { display: grid; gap: 6px; text-align: right; }
-.combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; border-radius: 3px; }
+.combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; border-radius: var(--small-corner-radius); }
 .combat-skills .ammo-button kbd {
+  border-radius: var(--small-corner-radius);
   position: absolute;
   right: 2px;
   top: 2px;

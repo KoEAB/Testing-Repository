@@ -15,7 +15,7 @@
         <p class="eyebrow">Archive error</p>
         <h1>This vessel is not in the archive.</h1>
         <p>The warship record you requested could not be found.</p>
-        <a class="primary-button" href="shipyard.html?v=navy-89">Return to Shipyard</a>
+        <a class="primary-button" href="shipyard.html?v=navy-90">Return to Shipyard</a>
       </section>
     `;
     return;
@@ -34,13 +34,12 @@
           <span class="portrait-corner portrait-corner-top" aria-hidden="true"></span>
           <span class="portrait-corner portrait-corner-bottom" aria-hidden="true"></span>
           <span class="empty-profile-mark empty-detail-mark" aria-hidden="true"></span>
-          <span class="portrait-number" aria-hidden="true">${character.number}</span>
         </div>
       </section>
 
       <nav class="character-navigation empty-navigation" aria-label="Browse warships">
         ${renderAdjacentLink(character, -1, "上一项")}
-        <a class="all-characters" href="shipyard.html?v=navy-89">全部档案</a>
+        <a class="all-characters" href="shipyard.html?v=navy-90">全部档案</a>
         ${renderAdjacentLink(character, 1, "下一项")}
       </nav>
     `;
@@ -131,7 +130,6 @@
         <span class="portrait-corner portrait-corner-top" aria-hidden="true"></span>
         <span class="portrait-corner portrait-corner-bottom" aria-hidden="true"></span>
         ${artwork}
-        <span class="portrait-number" aria-hidden="true">${character.number}</span>
       </div>
 
       <div class="detail-intro">
@@ -159,7 +157,7 @@
 
     <nav class="character-navigation" aria-label="Browse warships">
       ${renderAdjacentLink(character, -1, "Previous")}
-      <a class="all-characters" href="shipyard.html?v=navy-89">All profiles</a>
+      <a class="all-characters" href="shipyard.html?v=navy-90">All profiles</a>
       ${renderAdjacentLink(character, 1, "Next")}
     </nav>
   `;
@@ -172,7 +170,7 @@
     const classes = offset < 0 ? "adjacent-link previous-link" : "adjacent-link next-link";
 
     return `
-      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-89">
+      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-90">
         <span>${label}</span>
         <strong>${offset < 0 ? `${arrow} ${adjacent.name}` : `${adjacent.name} ${arrow}`}</strong>
       </a>

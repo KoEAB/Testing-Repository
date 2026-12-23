@@ -40,7 +40,7 @@
     link.dataset.characterId = character.id;
     link.dataset.shipType = character.typeCode || "";
     link.dataset.rarity = character.rarity || "";
-    link.href = `character.html?id=${encodeURIComponent(character.id)}&portrait=default&v=navy-89`;
+    link.href = `character.html?id=${encodeURIComponent(character.id)}&portrait=default&v=navy-90`;
     link.style.setProperty("--accent", character.accent);
     link.style.setProperty("--accent-rgb", character.rgb);
     link.style.setProperty(
@@ -68,7 +68,6 @@
         )}
         <span class="portrait-corner portrait-corner-top"></span>
         <span class="portrait-corner portrait-corner-bottom"></span>
-        <span class="portrait-number card-portrait-number" aria-hidden="true">${character.number}</span>
       </div>
       <div class="card-content">
         <div>
@@ -79,7 +78,6 @@
             <div><dt>Hull number</dt><dd>${character.hullNumber}</dd></div>
           </dl>
         </div>
-        <span class="card-arrow" aria-hidden="true">↗</span>
       </div>
     `;
 
@@ -213,7 +211,7 @@
       : "切换副图";
 
     roster.querySelectorAll(".character-card").forEach((link) => {
-      link.href = `character.html?id=${encodeURIComponent(link.dataset.characterId)}&portrait=${portraitMode}&v=navy-89`;
+      link.href = `character.html?id=${encodeURIComponent(link.dataset.characterId)}&portrait=${portraitMode}&v=navy-90`;
     });
   }
 
