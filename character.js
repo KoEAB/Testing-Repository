@@ -15,7 +15,7 @@
         <p class="eyebrow">Archive error</p>
         <h1>This vessel is not in the archive.</h1>
         <p>The warship record you requested could not be found.</p>
-        <a class="primary-button" href="shipyard.html?v=navy-90">Return to Shipyard</a>
+        <a class="primary-button" href="shipyard.html?v=navy-91">Return to Shipyard</a>
       </section>
     `;
     return;
@@ -39,7 +39,7 @@
 
       <nav class="character-navigation empty-navigation" aria-label="Browse warships">
         ${renderAdjacentLink(character, -1, "上一项")}
-        <a class="all-characters" href="shipyard.html?v=navy-90">全部档案</a>
+        <a class="all-characters" href="shipyard.html?v=navy-91">全部档案</a>
         ${renderAdjacentLink(character, 1, "下一项")}
       </nav>
     `;
@@ -65,6 +65,7 @@
     .join("");
 
   const combatStats = character.combatStats;
+  const fireChanceFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 });
   function statRows(entries) {
     return `<dl class="combat-stats-grid">${entries.map(([label, value]) =>
       `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>`;
@@ -98,7 +99,9 @@
             ["AP alpha / shell", combatStats.alphaDamage], ["AP shell velocity", `${combatStats.apShellVelocity} m/s`]
           ])}</section>
           <section aria-label="HE ammunition"><h4>HE shells</h4>${statRows([
-            ["HE alpha / shell", combatStats.heAlphaDamage], ["HE shell velocity", `${combatStats.heShellVelocity} m/s`]
+            ["HE alpha / shell", combatStats.heAlphaDamage],
+            ["HE shell velocity", `${combatStats.heShellVelocity} m/s`],
+            ["Fire chance per hit", fireChanceFormat.format(window.NAVAL_COMBAT_RULES.heFireChance(combatStats.mainGunCaliberMm))]
           ])}</section>
         </div>`)}
         ${combatStats.torpedoRange == null ? "" : statGroup("torpedoes", "Torpedoes", [
@@ -157,7 +160,7 @@
 
     <nav class="character-navigation" aria-label="Browse warships">
       ${renderAdjacentLink(character, -1, "Previous")}
-      <a class="all-characters" href="shipyard.html?v=navy-90">All profiles</a>
+      <a class="all-characters" href="shipyard.html?v=navy-91">All profiles</a>
       ${renderAdjacentLink(character, 1, "Next")}
     </nav>
   `;
@@ -170,7 +173,7 @@
     const classes = offset < 0 ? "adjacent-link previous-link" : "adjacent-link next-link";
 
     return `
-      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-90">
+      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-91">
         <span>${label}</span>
         <strong>${offset < 0 ? `${arrow} ${adjacent.name}` : `${adjacent.name} ${arrow}`}</strong>
       </a>

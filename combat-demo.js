@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-90",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-90",
-    hit: "images/sounds/hit.mp3?v=navy-90",
-    hit2: "images/sounds/hit-2.mp3?v=navy-90",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-90",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-90`)
+    controlClick: "images/sounds/control-click.wav?v=navy-91",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-91",
+    hit: "images/sounds/hit.mp3?v=navy-91",
+    hit2: "images/sounds/hit-2.mp3?v=navy-91",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-91",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-91`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -173,6 +173,7 @@
   const detailClose = document.querySelector("#unit-detail-close");
   const detailCollapse = document.querySelector("#unit-detail-collapse");
   const detailHeading = document.querySelector(".unit-detail-heading");
+  const exitCombatLink = document.querySelector(".combat-turn-hud a");
   const nextTurnButton = document.querySelector("#next-turn");
   const turnNumber = document.querySelector("#turn-number");
   const phaseName = document.querySelector("#phase-name");
@@ -523,6 +524,10 @@
       ship.gunAttacksRemaining > 0 && !ship.gunReloadPending;
   }
 
+  function torpedoesReady(ship) {
+    return ship.health > 0 && TORPEDO_CODES.has(ship.code) && !ship.torpedoed && ship.torpedoReloadRemaining <= 0;
+  }
+
   function loadedAlpha(ship) {
     return ship.shellType === "HE" ? ship.heAlphaDamage : ship.alphaDamage;
   }
@@ -694,7 +699,7 @@
     terrainEditToggle.textContent = enabled ? "Finish terrain editing" : "Edit land and sea";
     viewport.classList.toggle("is-terrain-editing", enabled);
     terrainEditMessage.textContent = enabled
-      ? `Painting ${terrainBrush}. Right-click or right-drag across hexes; left-drag to pan.`
+      ? `Painting ${terrainBrush}. Right-click or right-drag across hexes.`
       : "Select Edit land and sea, then right-click or right-drag across hexes.";
     recordEvent(enabled ? "Terrain editing enabled." : "Terrain editing finished.");
   }
@@ -703,7 +708,7 @@
     terrainBrush = brush;
     terrainBrushLand.setAttribute("aria-pressed", String(brush === "land"));
     terrainBrushSea.setAttribute("aria-pressed", String(brush === "sea"));
-    if (terrainMode) terrainEditMessage.textContent = `Painting ${brush}. Right-click or right-drag across hexes; left-drag to pan.`;
+    if (terrainMode) terrainEditMessage.textContent = `Painting ${brush}. Right-click or right-drag across hexes.`;
   }
 
   function paintTerrain(key) {
@@ -974,8 +979,7 @@
     reachableState = null;
     mode = useRemaining ? "salvo-skill" : "attack";
     markSelectedOrigin(shipType);
-    attackCells = new Set([...calculateRadius(shipType, shipType.gunRange)].filter((key) =>
-      !targetIsFriendly(key, shipType) && !lineOfFireBlocked(shipType, key)));
+    attackCells = new Set([...calculateRadius(shipType, shipType.gunRange)].filter((key) => canTargetWithGuns(shipType, key)));
     attackCells.forEach((key) => {
       highlightTile(key, "is-attackable", { focusable: true });
     });
@@ -987,12 +991,19 @@
     reachableState = null;
     mode = "torpedo";
     markSelectedOrigin(shipType);
-    attackCells = new Set([...calculateRadius(shipType, shipType.torpedoRange)].filter((key) =>
-      hexDistance(shipType, parseCellKey(key)) === shipType.torpedoRange && !targetIsFriendly(key, shipType) &&
-      torpedoSpread(shipType, key)));
+    attackCells = new Set([...calculateRadius(shipType, shipType.torpedoRange)].filter((key) => canTargetWithTorpedoes(shipType, key)));
     attackCells.forEach((key) => {
       highlightTile(key, "is-torpedoable", { focusable: true });
     });
+  }
+
+  function canTargetWithGuns(ship, key) {
+    return !targetIsFriendly(key, ship) && !lineOfFireBlocked(ship, key);
+  }
+
+  function canTargetWithTorpedoes(ship, key) {
+    return hexDistance(ship, parseCellKey(key)) === ship.torpedoRange && !targetIsFriendly(key, ship) &&
+      Boolean(torpedoSpread(ship, key));
   }
 
   function torpedoSpread(ship, key) {
@@ -1105,7 +1116,7 @@
     gunOrderButton.hidden = !canAttack || !canOrder;
     gunOrderButton.disabled = !gunsReady(shipType);
     torpedoOrderButton.hidden = !canTorpedo || !canOrder;
-    torpedoOrderButton.disabled = shipType.torpedoed || shipType.torpedoReloadRemaining > 0;
+    torpedoOrderButton.disabled = !torpedoesReady(shipType);
     gunOrderButton.parentElement.hidden = !canOrder || (!canAttack && !canTorpedo);
     refreshSkillButton();
     detailStatus.textContent = status;
@@ -1437,8 +1448,7 @@
     const previousMode = sameShip ? mode : null;
     if (!sameShip) selectUnit(marker, shipType);
     const gunAvailable = gunsReady(shipType);
-    const torpedoesReady = TORPEDO_CODES.has(shipType.code) && !shipType.torpedoed && shipType.torpedoReloadRemaining <= 0;
-    if (torpedoesReady && (!gunAvailable || previousMode === "attack" || previousMode === "salvo-skill")) {
+    if (torpedoesReady(shipType) && (!gunAvailable || previousMode === "attack" || previousMode === "salvo-skill")) {
       activateTorpedoMode();
     } else if (gunAvailable) {
       activateGunMode();
@@ -1461,7 +1471,7 @@
   }
 
   function activateTorpedoMode() {
-    if (!battleFlow.canControl(selectedUnit) || selectedUnit.torpedoed || selectedUnit.torpedoReloadRemaining > 0 || !TORPEDO_CODES.has(selectedUnit.code) || isAnimating) return;
+    if (!battleFlow.canControl(selectedUnit) || !torpedoesReady(selectedUnit) || isAnimating) return;
     showTorpedoArea(selectedUnit);
     unitReadout.textContent = `${selectedUnit.code} · Torpedo range`;
     updateDetailPanel(selectedUnit, "Select torpedo target");
@@ -2187,6 +2197,32 @@
     }
   }
 
+  function hasRemainingActions(ship) {
+    if (!battleFlow.canControl(ship)) return false;
+    if (ship.skills.some((id) => skillRules.canActivate(ship, id))) return true;
+    if (!ship.moved && calculateReachable(ship).distance.size > 0) return true;
+    if (gunsReady(ship)) {
+      for (const key of calculateRadius(ship, ship.gunRange)) {
+        if (canTargetWithGuns(ship, key)) return true;
+      }
+    }
+    if (torpedoesReady(ship)) {
+      for (const key of calculateRadius(ship, ship.torpedoRange)) {
+        if (canTargetWithTorpedoes(ship, key)) return true;
+      }
+    }
+    return false;
+  }
+
+  function requestPhaseAdvance() {
+    if (isAnimating || setupMode || terrainMode || confirmationDialog.open) return;
+    if (shipTypes.some(hasRemainingActions)) {
+      showCombatConfirmation(battleFlow.buttonLabel, "Your fleet still has actions available.", advancePhase);
+    } else {
+      advancePhase();
+    }
+  }
+
   async function advancePhase() {
     if (isAnimating || setupMode || terrainMode) return;
     map.querySelectorAll(".radar-sweep").forEach((sweep) => sweep.remove());
@@ -2521,7 +2557,38 @@
   detailHeading.addEventListener("pointercancel", stopDetailDragging);
 
   detailClose.addEventListener("click", deselectUnit);
-  nextTurnButton.addEventListener("click", advancePhase);
+  const confirmationDialog = document.createElement("dialog");
+  confirmationDialog.className = "combat-confirmation";
+  confirmationDialog.setAttribute("aria-labelledby", "combat-confirmation-title");
+  confirmationDialog.setAttribute("aria-describedby", "combat-confirmation-message");
+  confirmationDialog.innerHTML = `
+    <form method="dialog">
+      <h2 id="combat-confirmation-title"></h2>
+      <p id="combat-confirmation-message"></p>
+      <div class="combat-confirmation-actions">
+        <button type="submit" value="cancel" autofocus>Cancel</button>
+        <button type="submit" value="confirm"></button>
+      </div>
+    </form>`;
+  document.body.appendChild(confirmationDialog);
+
+  function showCombatConfirmation(action, message, onConfirm) {
+    if (confirmationDialog.open) return;
+    confirmationDialog.querySelector("h2").textContent = `${action}?`;
+    confirmationDialog.querySelector("p").textContent = message;
+    confirmationDialog.querySelector('[value="confirm"]').textContent = action;
+    confirmationDialog.returnValue = "";
+    confirmationDialog.addEventListener("close", () => {
+      if (confirmationDialog.returnValue === "confirm") onConfirm();
+    }, { once: true });
+    confirmationDialog.showModal();
+  }
+
+  exitCombatLink.addEventListener("click", (event) => {
+    event.preventDefault();
+    showCombatConfirmation("Exit Combat", "Leave the current battle?", () => window.location.assign(exitCombatLink.href));
+  });
+  nextTurnButton.addEventListener("click", requestPhaseAdvance);
   logToggle.addEventListener("click", () => setLogOpen(!logPanel.classList.contains("is-open")));
   logClose.addEventListener("click", () => setLogOpen(false));
   gunOrderButton.addEventListener("click", activateGunMode);
@@ -2537,7 +2604,7 @@
   heButton.addEventListener("click", () => loadAmmunition("HE"));
   consumableButtons.forEach((button) => button.addEventListener("click", () => activateConsumable(button.dataset.consumable)));
   window.addEventListener("keydown", (event) => {
-    if (event.repeat) return;
+    if (event.repeat || confirmationDialog.open) return;
     const key = event.key.toLowerCase();
     const shortcutAllowed = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       !event.target.closest("input, select, textarea, [contenteditable]");
@@ -2549,7 +2616,7 @@
     clearAmmoConfirmation();
     if (!shortcutAllowed || !["e", "q", "y", "o"].includes(key)) return;
     event.preventDefault();
-    if (key === "q") advancePhase();
+    if (key === "q") requestPhaseAdvance();
     else if (key === "y") activateConsumable("surveillance-radar");
     else if (key === "o") activateConsumable("main-battery-reload-booster");
     else activateFireRemainingSkill();

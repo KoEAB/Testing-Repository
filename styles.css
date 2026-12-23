@@ -47,6 +47,7 @@
 .turn-counter,
 .developer-panel,
 .map-footer-strip,
+.combat-confirmation,
 .combat-log-panel,
 .unit-detail-panel,
 .unit-detail-identity > span {
@@ -447,8 +448,8 @@ p {
 }
 
 .filter-chip small {
-  color: var(--faint);
-  font-size: 8px;
+  color: var(--muted);
+  font-size: 10px;
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -705,34 +706,31 @@ p {
 }
 
 .card-specs div {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
   align-items: baseline;
   min-width: 0;
 }
 
 .card-specs dt,
 .card-specs dd {
-  overflow: hidden;
   margin: 0;
   font-family: var(--sans);
-  font-size: 8px;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .card-specs dt {
-  color: var(--faint);
+  color: var(--muted);
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
 }
 
 .card-specs dd {
-  color: var(--muted);
-  letter-spacing: 0.06em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .empty-card .card-content h2 {
@@ -741,7 +739,7 @@ p {
 }
 
 .empty-card .card-specs dd {
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .selection-hint {
@@ -750,9 +748,9 @@ p {
   justify-content: center;
   gap: 10px;
   margin: 42px 0 0;
-  color: var(--faint);
-  font-size: 9px;
-  letter-spacing: 0.18em;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
@@ -955,10 +953,10 @@ p {
 
 .fact span,
 .ability-number {
-  color: var(--faint);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.2em;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
@@ -1007,7 +1005,8 @@ p {
 
 .stat-ammunition { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 24px; }
 .stat-ammunition h4 { margin: 0 0 8px; color: var(--ink); font: 600 13px var(--sans); letter-spacing: 0.1em; }
-.stat-ammunition .combat-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stat-ammunition .combat-stats-grid { grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); }
+.stat-ammunition .combat-stats-grid > div { min-height: 0; }
 
 .combat-stats-grid {
   display: grid;
@@ -1024,8 +1023,8 @@ p {
 
 .combat-stats-grid dt {
   margin-bottom: 10px;
-  color: var(--faint);
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 12px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -1084,8 +1083,8 @@ p {
 
 .adjacent-link span,
 .all-characters {
-  color: var(--faint);
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -2108,7 +2107,6 @@ p {
   user-select: none;
 }
 
-.developer-panel-drag small { color: var(--faint); font-size: 9px; }
 .developer-panel-drag.is-dragging { cursor: grabbing; }
 
 .developer-panel-toggle {
@@ -2393,17 +2391,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-90") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-91") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-90");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-90");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-91");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-91");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-90");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-91");
 }
 
 .hex-cell {
@@ -2441,8 +2439,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-90"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-90"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-91"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-91"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2916,6 +2914,31 @@ p {
 }
 
 .combat-log-panel.is-open { opacity: 1; transform: translateX(0); pointer-events: auto; }
+
+.combat-confirmation {
+  width: min(400px, calc(100% - 32px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.45);
+}
+
+.combat-confirmation::backdrop { background: rgba(3, 13, 23, 0.75); }
+.combat-confirmation h2 { margin: 0 0 10px; font: 400 26px var(--serif); }
+.combat-confirmation p { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.combat-confirmation-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.combat-confirmation button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  background: var(--night);
+  color: var(--ink);
+  font: 600 13px var(--sans);
+  cursor: pointer;
+}
+.combat-confirmation button[value="confirm"] { border-color: var(--gold); color: var(--gold); }
+.combat-confirmation button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .combat-log-heading { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .combat-log-heading h2 { margin: 0; color: var(--ink); font: 600 15px var(--serif); }
 .combat-log-heading button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 20px; }
@@ -3414,7 +3437,6 @@ p {
     padding: 14px 16px 16px;
   }
 
-  .map-footer-strip > span:first-of-type,
   .terrain-legend {
     display: none;
   }
