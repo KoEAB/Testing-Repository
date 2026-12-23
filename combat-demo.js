@@ -14,11 +14,11 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-79",
-    hit: "images/sounds/hit.mp3?v=navy-79",
-    hit2: "images/sounds/hit-2.mp3?v=navy-79",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-79",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-79`)
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-80",
+    hit: "images/sounds/hit.mp3?v=navy-80",
+    hit2: "images/sounds/hit-2.mp3?v=navy-80",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-80",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-80`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -2185,6 +2185,7 @@
   }
 
   function setScale(nextScale, preserveCenter = true) {
+    if (dragState) stopDragging();
     const oldScale = scale;
     const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - (parseFloat(map.style.left) || 0)) / oldScale;
     const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - (parseFloat(map.style.top) || 0)) / oldScale;
@@ -2216,18 +2217,28 @@
     });
   }
 
+  function panPosition(drag, x, y) {
+    return {
+      left: Math.max(0, Math.min(drag.maxLeft, drag.scrollLeft + drag.x - x)),
+      top: Math.max(0, Math.min(drag.maxTop, drag.scrollTop + drag.y - y))
+    };
+  }
+
   function stopDragging(event) {
-    if (!dragState) return;
-    if (dragState.frame) cancelAnimationFrame(dragState.frame);
-    if (viewport.hasPointerCapture(event.pointerId)) viewport.releasePointerCapture(event.pointerId);
-    if (dragState.moved) {
-      viewport.scrollTo(dragState.scrollLeft + dragState.x - event.clientX,
-        dragState.scrollTop + dragState.y - event.clientY);
+    const drag = dragState;
+    if (!drag || (event && event.pointerId !== drag.pointerId)) return;
+    dragState = null;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    if (drag.moved) {
+      const ended = event?.type === "pointerup";
+      const { left, top } = panPosition(drag, ended ? event.clientX : drag.latestX, ended ? event.clientY : drag.latestY);
+      map.style.translate = "";
+      viewport.scrollTo(left, top);
       ignoreNextTileClick = true;
       window.setTimeout(() => { ignoreNextTileClick = false; }, 0);
     }
-    dragState = null;
     viewport.classList.remove("is-dragging");
+    if (viewport.hasPointerCapture(drag.pointerId)) viewport.releasePointerCapture(drag.pointerId);
   }
 
   function clampDetailPanel() {
@@ -2385,30 +2396,40 @@
     else if (event.key === "Escape") deselectUnit();
   });
   viewport.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || event.target.closest(".map-unit")) return;
-    dragState = { x: event.clientX, y: event.clientY, scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop, moved: false };
+    if (!event.isPrimary || event.button !== 0 || event.target.closest(".map-unit")) return;
+    const maxLeft = viewport.scrollWidth - viewport.clientWidth;
+    const maxTop = viewport.scrollHeight - viewport.clientHeight;
+    dragState = {
+      pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop, maxLeft, maxTop, moved: false
+    };
   });
   viewport.addEventListener("pointermove", (event) => {
-    if (!dragState) return;
-    const deltaX = event.clientX - dragState.x;
-    const deltaY = event.clientY - dragState.y;
-    if (!dragState.moved && Math.abs(deltaX) + Math.abs(deltaY) > 5) {
-      dragState.moved = true;
+    const drag = dragState;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const deltaX = event.clientX - drag.x;
+    const deltaY = event.clientY - drag.y;
+    if (!drag.moved && Math.abs(deltaX) + Math.abs(deltaY) > 5) {
+      drag.moved = true;
       viewport.setPointerCapture(event.pointerId);
       viewport.classList.add("is-dragging");
     }
-    if (!dragState.moved) return;
-    dragState.latestX = event.clientX;
-    dragState.latestY = event.clientY;
-    if (!dragState.frame) dragState.frame = requestAnimationFrame(() => {
-      if (!dragState) return;
-      dragState.frame = 0;
-      viewport.scrollTo(dragState.scrollLeft + dragState.x - dragState.latestX,
-        dragState.scrollTop + dragState.y - dragState.latestY);
+    if (!drag.moved) return;
+    drag.latestX = event.clientX;
+    drag.latestY = event.clientY;
+    if (!drag.frame) drag.frame = requestAnimationFrame(() => {
+      drag.frame = 0;
+      const { left, top } = panPosition(drag, drag.latestX, drag.latestY);
+      // Move the scaled map as one layer and commit the scroll position on release.
+      map.style.translate = `${drag.scrollLeft - left}px ${drag.scrollTop - top}px 0`;
     });
   });
   viewport.addEventListener("pointerup", stopDragging);
   viewport.addEventListener("pointercancel", stopDragging);
+  viewport.addEventListener("lostpointercapture", stopDragging);
+  viewport.addEventListener("pointerleave", (event) => {
+    if (!dragState?.moved) stopDragging(event);
+  });
   window.addEventListener("resize", () => { setScale(scale, false); clampDetailPanel(); clampDeveloperPanel(); });
 
   developerType.innerHTML = [...unitTemplates.entries()]

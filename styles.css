@@ -2391,7 +2391,13 @@ p {
 
 .hex-map-stage {
   position: relative;
+  overflow: clip;
   user-select: none;
+}
+
+.hex-map-viewport.is-dragging .hex-map {
+  pointer-events: none;
+  will-change: translate;
 }
 
 .hex-map {
