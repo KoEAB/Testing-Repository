@@ -23,7 +23,7 @@
   // Named combat units and shipyard profiles read the same values.
   globalThis.SHIP_COMBAT_DATA = {
     "USS North Carolina": {
-      code: "BB",
+      code: "BB", shipClass: "North Carolina",
       health: 660, speedKnots: 27.5, movementRange: 3, concealmentRange: 15,
       shellCount: 9, salvoPattern: [3, 3, 3], turretPositions: ["forward", "forward", "aft"],
       forwardFiringAngle: 32, backwardFiringAngle: 31, alphaDamage: 131, apShellVelocity: 701,

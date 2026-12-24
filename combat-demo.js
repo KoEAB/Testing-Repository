@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-93",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-93",
-    hit: "images/sounds/hit.mp3?v=navy-93",
-    hit2: "images/sounds/hit-2.mp3?v=navy-93",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-93",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-93`)
+    controlClick: "images/sounds/control-click.wav?v=navy-94",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-94",
+    hit: "images/sounds/hit.mp3?v=navy-94",
+    hit2: "images/sounds/hit-2.mp3?v=navy-94",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-94",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-94`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1162,10 +1162,12 @@
         button.title = ship ? `${skill.name} (R) · ${skillStatus(ship, id)}` : `${skill.name} (R)`;
         return;
       }
-      const active = skillRules.turnsRemaining(selectedUnit, id) > 0;
+      const active = id === skillRules.REPAIR_PARTY
+        ? skillRules.repairPartyStatus(ship, battleFlow.phaseIndex).active
+        : skillRules.turnsRemaining(selectedUnit, id) > 0;
       button.classList.toggle("is-loaded", active);
       button.setAttribute("aria-pressed", String(active));
-      button.title = `${skill.name} (${skill.hotkey.toUpperCase()})${selectedUnit ? ` · ${skillStatus(selectedUnit, id)}` : ""}`;
+      button.title = `${skill.name} (${skill.hotkey.toUpperCase()})${skillRules.hasSkill(ship, id) ? ` · ${skillStatus(ship, id)}` : ""}`;
     });
   }
 
@@ -1176,6 +1178,15 @@
       if (protection === "pending") return "Protection starts next enemy phase";
       if (cooldown) return `Cooldown · ${cooldown} turn${cooldown === 1 ? "" : "s"} remaining`;
       return ship.fires.length ? "Ready" : "No active negative effects";
+    }
+    if (id === skillRules.REPAIR_PARTY) {
+      const { active, cooldown } = skillRules.repairPartyStatus(ship, battleFlow.phaseIndex);
+      const uses = skillRules.usesRemaining(ship, id);
+      const { charges } = skillRules.repairPartyConfig(ship);
+      const state = active ? "Active · heals at phase end"
+        : cooldown ? `Cooldown · ${cooldown} turn${cooldown === 1 ? "" : "s"} remaining`
+        : !uses ? "No uses remaining" : ship.health >= ship.maxHealth ? "Hull at full HP" : "Ready";
+      return `${state} · ${uses}/${charges} uses left`;
     }
     const skill = skillRules.definitions[id];
     if (skill.kind === "passive") return skillRules.adrenalineActive(ship) ? "Active · +1 salvo / turn" : "Below 50% HP to activate";
@@ -2211,12 +2222,22 @@
     refreshLogVisibility();
   }
 
-  function resolvePhaseFires() {
+  function resolvePhaseEffects() {
+    let healedShip = false;
     for (const ship of shipTypes) {
-      if (!ship.fires.length || ship.team !== battleFlow.activeTeam) continue;
-      tickFires(ship, battleFlow, applyDamage);
-      refreshUnitDisplay(ship);
+      if (ship.team !== battleFlow.activeTeam) continue;
+      if (ship.fires.length) {
+        tickFires(ship, battleFlow, applyDamage);
+        refreshUnitDisplay(ship);
+      }
+      const healing = skillRules.resolveRepairParty(ship, battleFlow);
+      if (healing > 0) {
+        healedShip = true;
+        refreshUnitDisplay(ship);
+        recordEvent(`${ship.label} restored ${healing} HP with Repair Party (${ship.health}/${ship.maxHealth} HP).`, [], [ship.team]);
+      }
     }
+    if (healedShip) renderDeveloperLists();
   }
 
   function hasRemainingActions(ship) {
@@ -2254,14 +2275,14 @@
     nextTurnButton.disabled = true;
     try {
       await advanceTorpedoes(battleFlow.activeTeam);
-      resolvePhaseFires();
+      resolvePhaseEffects();
       let turnEnded = battleFlow.advance();
       recordEvent(`${battleFlow.phase === "green" ? "Green" : "Red"} phase began.`);
       if (concealmentDemo && battleFlow.phase === "red") {
         // AI integration point: red ends immediately, but its torpedoes still advance.
         // The player's view remains green throughout the red phase.
         await advanceTorpedoes("enemy");
-        resolvePhaseFires();
+        resolvePhaseEffects();
         recordEvent("Red phase ended (AI placeholder).");
         turnEnded = battleFlow.advance();
       }
@@ -2636,12 +2657,13 @@
       return;
     }
     clearAmmoConfirmation();
-    if (!shortcutAllowed || !["e", "q", "y", "o", "r"].includes(key)) return;
+    if (!shortcutAllowed || !["e", "q", "y", "o", "r", "t"].includes(key)) return;
     event.preventDefault();
     if (key === "q") requestPhaseAdvance();
     else if (key === "y") activateConsumable("surveillance-radar");
     else if (key === "o") activateConsumable("main-battery-reload-booster");
     else if (key === "r") activateConsumable(skillRules.DAMAGE_CONTROL);
+    else if (key === "t") activateConsumable(skillRules.REPAIR_PARTY);
     else activateFireRemainingSkill();
   });
   developerPanelToggle.addEventListener("click", () => {

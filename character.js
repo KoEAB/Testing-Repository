@@ -15,7 +15,7 @@
         <p class="eyebrow">Archive error</p>
         <h1>This vessel is not in the archive.</h1>
         <p>The warship record you requested could not be found.</p>
-        <a class="primary-button" href="shipyard.html?v=navy-93">Return to Shipyard</a>
+        <a class="primary-button" href="shipyard.html?v=navy-94">Return to Shipyard</a>
       </section>
     `;
     return;
@@ -39,15 +39,15 @@
 
       <nav class="character-navigation empty-navigation" aria-label="Browse warships">
         ${renderAdjacentLink(character, -1, "上一项")}
-        <a class="all-characters" href="shipyard.html?v=navy-93">全部档案</a>
+        <a class="all-characters" href="shipyard.html?v=navy-94">全部档案</a>
         ${renderAdjacentLink(character, 1, "下一项")}
       </nav>
     `;
     return;
   }
 
-  const abilities = character.abilities
-    .map(
+  function renderAbilities(entries) {
+    return entries.map(
       (ability, index) => `
         <article class="ability">
           ${ability.icon ? `<span class="ability-icon"><img src="${ability.icon}" alt="" /></span>` : `<span class="ability-number">0${index + 1}</span>`}
@@ -59,7 +59,32 @@
       `
     )
     .join("");
+  }
 
+  const abilities = renderAbilities(character.abilities);
+  const skillRules = window.NAVAL_COMBAT_SKILLS;
+  const damageControl = skillRules.damageControlConfig(character);
+  const repair = skillRules.repairPartyConfig(character);
+  const percentFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 });
+  const consumables = [];
+  if (damageControl) {
+    const protection = damageControl.protectsNextPhase
+      ? "Blocks new negative effects during the enemy’s next phase. Cooldown starts after that phase."
+      : "Cooldown starts on activation.";
+    consumables.push({
+      ...skillRules.definitions[skillRules.DAMAGE_CONTROL],
+      name: "Damage Control Party (R)",
+      text: `Clears active negative effects. ${protection} ${damageControl.cooldown}-turn cooldown. Unlimited uses.`
+    });
+  }
+  if (repair) {
+    const { cooldown } = skillRules.definitions[skillRules.REPAIR_PARTY];
+    consumables.push({
+      ...skillRules.definitions[skillRules.REPAIR_PARTY],
+      name: "Repair Party (T)",
+      text: `Restores up to ${percentFormat.format(repair.healingFraction)} of max HP at the end of the activation phase. ${repair.charges} uses per battle. ${cooldown}-turn cooldown after healing.`
+    });
+  }
   const traits = character.traits
     .map((trait) => `<span class="trait">${trait}</span>`)
     .join("");
@@ -153,6 +178,12 @@
       <div class="abilities-section">
         <p class="section-label">Combat capabilities</p>
         <div class="abilities">${abilities}</div>
+        ${consumables.length ? `
+          <section class="profile-consumables abilities" aria-label="Consumables">
+            <p class="section-label">Consumables</p>
+            ${renderAbilities(consumables)}
+          </section>
+        ` : ""}
       </div>
     </section>
 
@@ -160,7 +191,7 @@
 
     <nav class="character-navigation" aria-label="Browse warships">
       ${renderAdjacentLink(character, -1, "Previous")}
-      <a class="all-characters" href="shipyard.html?v=navy-93">All profiles</a>
+      <a class="all-characters" href="shipyard.html?v=navy-94">All profiles</a>
       ${renderAdjacentLink(character, 1, "Next")}
     </nav>
   `;
@@ -173,7 +204,7 @@
     const classes = offset < 0 ? "adjacent-link previous-link" : "adjacent-link next-link";
 
     return `
-      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-93">
+      <a class="${classes}" href="character.html?id=${encodeURIComponent(adjacent.id)}&portrait=${portraitMode}&v=navy-94">
         <span>${label}</span>
         <strong>${offset < 0 ? `${arrow} ${adjacent.name}` : `${adjacent.name} ${arrow}`}</strong>
       </a>
