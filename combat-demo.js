@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-97",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-97",
-    hit: "images/sounds/hit.mp3?v=navy-97",
-    hit2: "images/sounds/hit-2.mp3?v=navy-97",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-97",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-97`)
+    controlClick: "images/sounds/control-click.wav?v=navy-98",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-98",
+    hit: "images/sounds/hit.mp3?v=navy-98",
+    hit2: "images/sounds/hit-2.mp3?v=navy-98",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-98",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-98`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1146,6 +1146,7 @@
     clearAmmoConfirmation();
     const controlsShip = battleFlow.canControl(selectedUnit);
     const canControl = controlsShip && !isAnimating;
+    const skillShip = controlsShip ? selectedUnit : null;
     const showGunControls = controlsShip && ATTACK_CODES.has(selectedUnit.code);
     const ready = showGunControls && canControl && gunsReady(selectedUnit);
     const salvoSkillActive = showGunControls &&
@@ -1168,29 +1169,27 @@
     });
     consumableButtons.forEach((button) => {
       const id = button.dataset.consumable, skill = skillRules.definitions[id];
-      // Developer mode can inspect an inactive ship's protection during the opposing phase.
-      const ship = selectedUnit || (developerMode && id === skillRules.DAMAGE_CONTROL ? inspectedEnemy : null);
-      button.hidden = !skillRules.hasSkill(ship, id);
-      button.disabled = !canControl || !skillRules.canActivate(ship, id, battleFlow.phaseIndex);
-      const usesLeft = skillRules.usesRemaining(ship, id);
+      button.hidden = !skillRules.hasSkill(skillShip, id);
+      button.disabled = !canControl || !skillRules.canActivate(skillShip, id, battleFlow.phaseIndex);
+      const usesLeft = skillRules.usesRemaining(skillShip, id);
       updateSkillUses(button, usesLeft);
       const phaseIndex = battleFlow.phaseIndex;
-      const damageControl = id === skillRules.DAMAGE_CONTROL ? skillRules.damageControlStatus(ship, phaseIndex) : null;
-      const repair = id === skillRules.REPAIR_PARTY ? skillRules.repairPartyStatus(ship, phaseIndex) : null;
-      const cooldown = damageControl?.cooldown ?? repair?.cooldown ?? skillRules.cooldownRemaining(ship, id);
+      const damageControl = id === skillRules.DAMAGE_CONTROL ? skillRules.damageControlStatus(skillShip, phaseIndex) : null;
+      const repair = id === skillRules.REPAIR_PARTY ? skillRules.repairPartyStatus(skillShip, phaseIndex) : null;
+      const cooldown = damageControl?.cooldown ?? repair?.cooldown ?? skillRules.cooldownRemaining(skillShip, id);
       updateSkillCooldown(button, !button.hidden && usesLeft > 0 ? cooldown : 0);
       if (id === skillRules.DAMAGE_CONTROL) {
         const { protection } = damageControl;
         if (protection) button.dataset.protection = protection;
         else delete button.dataset.protection;
         button.setAttribute("aria-pressed", String(Boolean(protection)));
-        button.title = ship ? `${skill.name} (R) · ${skillStatus(ship, id)}` : `${skill.name} (R)`;
+        button.title = skillShip ? `${skill.name} (R) · ${skillStatus(skillShip, id)}` : `${skill.name} (R)`;
         return;
       }
-      const active = repair?.active ?? (skillRules.turnsRemaining(selectedUnit, id) > 0);
+      const active = repair?.active ?? (skillRules.turnsRemaining(skillShip, id) > 0);
       button.classList.toggle("is-loaded", active);
       button.setAttribute("aria-pressed", String(active));
-      button.title = `${skill.name} (${skill.hotkey.toUpperCase()})${skillRules.hasSkill(ship, id) ? ` · ${skillStatus(ship, id)}` : ""}`;
+      button.title = `${skill.name} (${skill.hotkey.toUpperCase()})${button.hidden ? "" : ` · ${skillStatus(skillShip, id)}`}`;
     });
   }
 

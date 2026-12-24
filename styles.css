@@ -2393,17 +2393,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-97") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-98") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-97");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-97");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-98");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-98");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-97");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-98");
 }
 
 .hex-cell {
@@ -2441,8 +2441,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-97"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-97"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-98"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-98"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2988,7 +2988,7 @@ p {
 .combat-skills button[disabled] { cursor: default; }
 .combat-skills button:hover:not(:disabled),
 .combat-skills button:focus-visible { border-color: #fff; outline: none; }
-.combat-skills kbd { position: relative; z-index: 1; color: var(--gold); font: 600 18px var(--sans); }
+.combat-skills kbd { position: relative; z-index: 1; color: var(--gold); font: 600 20px var(--sans); }
 
 .combat-skills .ammo-button {
   display: grid;
@@ -3025,7 +3025,7 @@ p {
   display: grid;
   place-items: center;
   color: #fff;
-  font: 700 10px/1 var(--sans);
+  font: 700 13px/1 var(--sans);
   letter-spacing: normal;
   text-shadow: 0 1px 3px #201103, 0 0 3px #201103;
   content: attr(data-cooldown);
@@ -3046,7 +3046,7 @@ p {
   right: 4px;
   bottom: 4px;
   color: #fff;
-  font: 700 11px/1 var(--sans);
+  font: 700 14px/1 var(--sans);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -3065,7 +3065,7 @@ p {
   top: 4px;
   margin: 0;
   color: #fff;
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1;
 }
 
