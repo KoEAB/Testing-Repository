@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-92",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-92",
-    hit: "images/sounds/hit.mp3?v=navy-92",
-    hit2: "images/sounds/hit-2.mp3?v=navy-92",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-92",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-92`)
+    controlClick: "images/sounds/control-click.wav?v=navy-93",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-93",
+    hit: "images/sounds/hit.mp3?v=navy-93",
+    hit2: "images/sounds/hit-2.mp3?v=navy-93",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-93",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-93`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1132,14 +1132,18 @@
 
   function refreshSkillButton() {
     clearAmmoConfirmation();
-    const canControl = battleFlow.canControl(selectedUnit) && !isAnimating;
-    const ready = canControl && gunsReady(selectedUnit);
+    const controlsShip = battleFlow.canControl(selectedUnit);
+    const canControl = controlsShip && !isAnimating;
+    const showGunControls = controlsShip && ATTACK_CODES.has(selectedUnit.code);
+    const ready = showGunControls && canControl && gunsReady(selectedUnit);
+    fireRemainingButton.hidden = !showGunControls;
     fireRemainingButton.disabled = !ready;
     fireRemainingButton.classList.toggle("is-active", ready && mode === "salvo-skill");
     fireRemainingButton.setAttribute("aria-pressed", String(Boolean(ready && mode === "salvo-skill")));
     [apButton, heButton].forEach((button) => {
-      const available = canControl && selectedUnit.health > 0 && ATTACK_CODES.has(selectedUnit.code);
+      const available = showGunControls && canControl;
       const current = available && selectedUnit.shellType === button.dataset.ammo;
+      button.hidden = !showGunControls;
       button.disabled = !available;
       button.classList.toggle("is-loaded", current);
       button.setAttribute("aria-pressed", String(Boolean(current)));
