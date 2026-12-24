@@ -2393,17 +2393,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-94") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-95") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-94");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-94");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-95");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-95");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-94");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-95");
 }
 
 .hex-cell {
@@ -2441,8 +2441,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-94"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-94"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-95"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-95"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2966,6 +2966,7 @@ p {
 }
 
 .combat-skills button {
+  position: relative;
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
@@ -2984,13 +2985,11 @@ p {
 }
 
 .combat-skills button[disabled] { cursor: default; opacity: 0.5; }
-.combat-skills button.is-active { background: #70433c; }
 .combat-skills button:hover:not(:disabled),
 .combat-skills button:focus-visible { border-color: #fff; outline: none; }
-.combat-skills kbd { color: var(--gold); font: 600 15px var(--sans); }
+.combat-skills kbd { position: relative; z-index: 1; color: var(--gold); font: 600 15px var(--sans); }
 
 .combat-skills .ammo-button {
-  position: relative;
   display: grid;
   place-items: center;
   border-color: #70879a;
@@ -3004,8 +3003,8 @@ p {
 }
 
 .combat-skills button[hidden] { display: none; }
-.combat-skills button[data-protection] { opacity: 1; }
-.combat-skills [data-protection]::after {
+.combat-skills button:is([data-protection], [data-cooldown], .is-active) { opacity: 1; }
+.combat-skills :where([data-protection], [data-cooldown], .consumable-button.is-loaded, .is-active)::after {
   position: absolute;
   inset: 1px;
   border-radius: inherit;
@@ -3014,10 +3013,53 @@ p {
   pointer-events: none;
 }
 .combat-skills [data-protection="pending"]::after { background: rgba(91, 215, 143, 0.18); }
-.combat-skills [data-protection] kbd { z-index: 1; }
+.combat-skills :is([data-protection="active"], .consumable-button.is-loaded, .is-active)::after {
+  animation: consumable-active-pulse 1.6s ease-in-out infinite alternate;
+}
+.combat-skills [data-cooldown]::after { background: rgba(230, 125, 38, 0.48); }
+.combat-skills [data-cooldown]::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font: 700 10px/1 var(--sans);
+  letter-spacing: normal;
+  text-shadow: 0 1px 3px #201103, 0 0 3px #201103;
+  content: attr(data-cooldown);
+  pointer-events: none;
+}
+@keyframes consumable-active-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .combat-skills :is([data-protection="active"], .consumable-button.is-loaded, .is-active)::after { animation: none; }
+}
+
+.combat-skills .skill-uses {
+  position: absolute;
+  z-index: 1;
+  right: 2px;
+  bottom: 2px;
+  min-width: 12px;
+  padding: 2px;
+  border-radius: var(--small-corner-radius);
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font: 700 11px/1 var(--sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
+
+.combat-skills button:disabled:has(.skill-uses) { opacity: 1; }
+.combat-skills button:disabled:has(.skill-uses) > :is(img, kbd) { opacity: 0.5; }
 .unit-skill-status { display: grid; gap: 6px; text-align: right; }
 .combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; border-radius: var(--small-corner-radius); }
-.combat-skills .ammo-button kbd {
+.combat-skills :is(.ammo-button, [data-cooldown]) kbd {
   border-radius: var(--small-corner-radius);
   position: absolute;
   right: 2px;

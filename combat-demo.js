@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-94",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-94",
-    hit: "images/sounds/hit.mp3?v=navy-94",
-    hit2: "images/sounds/hit-2.mp3?v=navy-94",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-94",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-94`)
+    controlClick: "images/sounds/control-click.wav?v=navy-95",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-95",
+    hit: "images/sounds/hit.mp3?v=navy-95",
+    hit2: "images/sounds/hit-2.mp3?v=navy-95",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-95",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-95`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -239,6 +239,7 @@
   let aimState = null;
   let mode = null;
   let isAnimating = false;
+  let firingRemainingSalvos = false;
   let placementOrder = null;
   let setupMode = false;
   let terrainMode = false;
@@ -1130,16 +1131,43 @@
     detailPanel.hidden = false;
   }
 
+  function updateSkillUses(button, usesLeft) {
+    let counter = button.querySelector(".skill-uses");
+    if (button.hidden || !Number.isFinite(usesLeft)) {
+      counter?.remove();
+      return;
+    }
+    if (!counter) {
+      counter = document.createElement("span");
+      counter.className = "skill-uses";
+      counter.setAttribute("aria-hidden", "true");
+      button.appendChild(counter);
+    }
+    counter.textContent = String(usesLeft);
+  }
+
+  function updateSkillCooldown(button, cooldown) {
+    if (cooldown > 0) button.dataset.cooldown = `${cooldown} turn${cooldown === 1 ? "" : "s"}`;
+    else delete button.dataset.cooldown;
+  }
+
   function refreshSkillButton() {
     clearAmmoConfirmation();
     const controlsShip = battleFlow.canControl(selectedUnit);
     const canControl = controlsShip && !isAnimating;
     const showGunControls = controlsShip && ATTACK_CODES.has(selectedUnit.code);
     const ready = showGunControls && canControl && gunsReady(selectedUnit);
+    const salvoSkillActive = showGunControls &&
+      (firingRemainingSalvos || mode === "salvo-skill" || (mode === "aim" && Boolean(aimState?.useRemaining)));
     fireRemainingButton.hidden = !showGunControls;
     fireRemainingButton.disabled = !ready;
-    fireRemainingButton.classList.toggle("is-active", ready && mode === "salvo-skill");
-    fireRemainingButton.setAttribute("aria-pressed", String(Boolean(ready && mode === "salvo-skill")));
+    fireRemainingButton.classList.toggle("is-active", salvoSkillActive);
+    fireRemainingButton.setAttribute("aria-pressed", String(Boolean(salvoSkillActive)));
+    updateSkillUses(fireRemainingButton, selectedUnit?.gunAttacksRemaining);
+    updateSkillCooldown(fireRemainingButton, showGunControls && selectedUnit.gunReloadPending ? 1 : 0);
+    fireRemainingButton.title = showGunControls
+      ? `Fire remaining salvos (E) · ${selectedUnit.gunAttacksRemaining} salvos left${selectedUnit.gunReloadPending ? " · Guns reload next turn" : ""}`
+      : "Fire remaining salvos (E)";
     [apButton, heButton].forEach((button) => {
       const available = showGunControls && canControl;
       const current = available && selectedUnit.shellType === button.dataset.ammo;
@@ -1154,17 +1182,22 @@
       const ship = selectedUnit || (developerMode && id === skillRules.DAMAGE_CONTROL ? inspectedEnemy : null);
       button.hidden = !skillRules.hasSkill(ship, id);
       button.disabled = !canControl || !skillRules.canActivate(ship, id, battleFlow.phaseIndex);
+      const usesLeft = skillRules.usesRemaining(ship, id);
+      updateSkillUses(button, usesLeft);
+      const phaseIndex = battleFlow.phaseIndex;
+      const damageControl = id === skillRules.DAMAGE_CONTROL ? skillRules.damageControlStatus(ship, phaseIndex) : null;
+      const repair = id === skillRules.REPAIR_PARTY ? skillRules.repairPartyStatus(ship, phaseIndex) : null;
+      const cooldown = damageControl?.cooldown ?? repair?.cooldown ?? skillRules.cooldownRemaining(ship, id);
+      updateSkillCooldown(button, !button.hidden && usesLeft > 0 ? cooldown : 0);
       if (id === skillRules.DAMAGE_CONTROL) {
-        const { protection } = skillRules.damageControlStatus(ship, battleFlow.phaseIndex);
+        const { protection } = damageControl;
         if (protection) button.dataset.protection = protection;
         else delete button.dataset.protection;
         button.setAttribute("aria-pressed", String(Boolean(protection)));
         button.title = ship ? `${skill.name} (R) · ${skillStatus(ship, id)}` : `${skill.name} (R)`;
         return;
       }
-      const active = id === skillRules.REPAIR_PARTY
-        ? skillRules.repairPartyStatus(ship, battleFlow.phaseIndex).active
-        : skillRules.turnsRemaining(selectedUnit, id) > 0;
+      const active = repair?.active ?? (skillRules.turnsRemaining(selectedUnit, id) > 0);
       button.classList.toggle("is-loaded", active);
       button.setAttribute("aria-pressed", String(active));
       button.title = `${skill.name} (${skill.hotkey.toUpperCase()})${skillRules.hasSkill(ship, id) ? ` · ${skillStatus(ship, id)}` : ""}`;
@@ -1204,6 +1237,13 @@
     updateDetection();
     refreshUnitDisplay(selectedUnit);
     updateDetailPanel(selectedUnit, status);
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const button = consumableButtons.find((entry) => entry.dataset.consumable === id);
+      button?.animate([
+        { boxShadow: "0 0 0 2px rgba(91, 215, 143, 0.88), inset 0 0 18px rgba(91, 215, 143, 0.7)" },
+        { boxShadow: "0 0 0 5px transparent, inset 0 0 18px transparent" }
+      ], { duration: 460, easing: "ease-out" });
+    }
     unitReadout.textContent = `${selectedUnit.label} · ${status}`;
     recordEvent(`${selectedUnit.label} activated ${skill.name}.`, [], [selectedUnit.team]);
   }
@@ -1895,6 +1935,7 @@
     const initialTarget = unitAt(targetKey, selectedUnit.id);
     if (useRemaining && (!initialTarget || initialTarget.team === selectedUnit.team)) return;
     isAnimating = true;
+    firingRemainingSalvos = useRemaining;
     mode = null;
     const shipType = selectedUnit;
     refreshSkillButton();
@@ -1941,6 +1982,7 @@
     }
     renderDeveloperLists();
     isAnimating = false;
+    firingRemainingSalvos = false;
     if (shipType.gunAttacksRemaining > 0) showAttackArea(shipType);
     else if (!shipType.moved) showMovementArea(shipType);
     else markSelectedOrigin(shipType);
