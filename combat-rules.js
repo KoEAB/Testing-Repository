@@ -13,9 +13,14 @@
     return HE_FIRE_CHANCES[caliberMm] ?? 0;
   }
 
+  function blocksNegativeStatus(ship, phaseIndex) {
+    return Number.isInteger(phaseIndex) && ship.statusImmunityPhase === phaseIndex;
+  }
+
   function startSalvoFires(attacker, target, salvo, { phaseIndex, activeTeam, random = Math.random }) {
     const chance = heFireChance(attacker.mainGunCaliberMm);
-    if (salvo.shellType !== "HE" || !chance || target.health <= 0 || target.team === attacker.team) return [];
+    if (salvo.shellType !== "HE" || !chance || target.health <= 0 || target.team === attacker.team ||
+        blocksNegativeStatus(target, phaseIndex)) return [];
     const newFires = [];
     for (const shell of salvo.shells) {
       if (shell.outcome !== "penetration" && shell.outcome !== "non-penetration") continue;
@@ -159,7 +164,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, resolveSalvo };
   }
 
-  const api = { createCombatRules, FIRE_ZONES, heFireChance, startSalvoFires, tickFires };
+  const api = { createCombatRules, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

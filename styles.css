@@ -2391,17 +2391,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-91") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-92") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-91");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-91");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-92");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-92");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-91");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-92");
 }
 
 .hex-cell {
@@ -2439,8 +2439,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-91"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-91"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-92"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-92"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -3002,6 +3002,17 @@ p {
 }
 
 .combat-skills .consumable-button[hidden] { display: none; }
+.combat-skills button[data-protection] { opacity: 1; }
+.combat-skills [data-protection]::after {
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: rgba(91, 215, 143, 0.42);
+  content: "";
+  pointer-events: none;
+}
+.combat-skills [data-protection="pending"]::after { background: rgba(91, 215, 143, 0.18); }
+.combat-skills [data-protection] kbd { z-index: 1; }
 .unit-skill-status { display: grid; gap: 6px; text-align: right; }
 .combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; border-radius: var(--small-corner-radius); }
 .combat-skills .ammo-button kbd {

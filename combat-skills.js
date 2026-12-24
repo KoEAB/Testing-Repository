@@ -1,7 +1,16 @@
 (function (root) {
   "use strict";
 
+  const DAMAGE_CONTROL = "damage-control-party";
+  const LONG_DAMAGE_CONTROL_TYPES = new Set(["BB", "CV", "CVL", "CVE"]);
+  const ONE_TURN_DAMAGE_CONTROL_TYPES = new Set(["DD", "DE"]);
+
   const definitions = {
+    [DAMAGE_CONTROL]: {
+      id: DAMAGE_CONTROL, name: "Damage Control Party", kind: "consumable", hotkey: "r",
+      icon: "images/consumables/damage-control-party.png", charges: Infinity,
+      text: "Clears active negative effects. Cooldown and protection depend on the ship type."
+    },
     "surveillance-radar": {
       id: "surveillance-radar", name: "Surveillance Radar", kind: "consumable", hotkey: "y",
       icon: "images/consumables/surveillance-radar.png", range: 10, duration: 1, charges: 3, cooldown: 4,
@@ -32,6 +41,9 @@
   }
   function initialize(ship) {
     ship.skills = [...(ship.skills || [])];
+    if (ship.code && ship.code !== "SS" && ship.code !== "SSV" && !hasSkill(ship, DAMAGE_CONTROL)) {
+      ship.skills.push(DAMAGE_CONTROL);
+    }
     ship.skillEffects = {};
     ship.skillUses = {};
     ship.skillCooldowns = {};
@@ -47,13 +59,36 @@
     ship.gunAttacksAllowance = allowance;
     ship.attacked = ship.gunAttacksRemaining <= 0;
   }
-  function canActivate(ship, id) {
-    const skill = definitions[id];
-    return Boolean(ship?.health > 0 && hasSkill(ship, id) && skill?.kind === "consumable" &&
-      !turnsRemaining(ship, id) && !cooldownRemaining(ship, id) && usesRemaining(ship, id) > 0);
+  function damageControlStatus(ship, phaseIndex) {
+    const immunityPhase = ship?.statusImmunityPhase;
+    if (immunityPhase != null && immunityPhase === phaseIndex) return { protection: "active", cooldown: 0 };
+    if (immunityPhase > phaseIndex) return { protection: "pending", cooldown: 0 };
+    const phasesUntilReady = (ship?.damageControlReadyPhase ?? phaseIndex) - phaseIndex;
+    return { protection: null, cooldown: Math.max(0, Math.ceil(phasesUntilReady / 2)) };
   }
-  function activate(ship, id) {
-    if (!canActivate(ship, id)) return false;
+
+  function canActivate(ship, id, phaseIndex) {
+    const skill = definitions[id];
+    if (!(ship?.health > 0) || !hasSkill(ship, id) || skill?.kind !== "consumable") return false;
+    if (id === DAMAGE_CONTROL) {
+      return Number.isInteger(phaseIndex) && Boolean(ship.fires?.length) &&
+        phaseIndex >= (ship.damageControlReadyPhase ?? phaseIndex);
+    }
+    return !turnsRemaining(ship, id) && !cooldownRemaining(ship, id) && usesRemaining(ship, id) > 0;
+  }
+
+  function activate(ship, id, phaseIndex) {
+    if (!canActivate(ship, id, phaseIndex)) return false;
+    if (id === DAMAGE_CONTROL) {
+      ship.fires.length = 0;
+      const protectsNextPhase = LONG_DAMAGE_CONTROL_TYPES.has(ship.code);
+      ship.statusImmunityPhase = protectsNextPhase ? phaseIndex + 1 : null;
+      // Long DCP starts cooling down at the boundary after the opposing phase.
+      const cooldownStart = protectsNextPhase ? phaseIndex + 2 : phaseIndex;
+      const cooldownTurns = ONE_TURN_DAMAGE_CONTROL_TYPES.has(ship.code) ? 1 : 2;
+      ship.damageControlReadyPhase = cooldownStart + 2 * cooldownTurns;
+      return true;
+    }
     ship.skillEffects[id] = definitions[id].duration;
     ship.skillUses[id] = (ship.skillUses[id] || 0) + 1;
     syncSalvoAllowance(ship);
@@ -81,8 +116,8 @@
   }
 
   root.NAVAL_COMBAT_SKILLS = {
-    definitions, hasSkill, turnsRemaining, cooldownRemaining, usesRemaining, adrenalineActive, salvoAllowance, initialize,
-    syncSalvoAllowance, canActivate, activate, endTurn, revealedByRadar
+    DAMAGE_CONTROL, definitions, hasSkill, turnsRemaining, cooldownRemaining, usesRemaining, adrenalineActive, salvoAllowance, initialize,
+    syncSalvoAllowance, damageControlStatus, canActivate, activate, endTurn, revealedByRadar
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.NAVAL_COMBAT_SKILLS;
 })(globalThis);

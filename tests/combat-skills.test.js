@@ -12,10 +12,10 @@ function helena(team = "friendly") {
     column:10, row:10, gunAttacksRemaining:stats.gunAttacksPerTurn });
 }
 
-test("Helena has the two new traits and all three skills", () => {
+test("Helena keeps her two traits and three skills alongside Damage Control Party", () => {
   const ship=helena();
   assert.deepEqual(ship.traits,["Scouting","Barrage Fire"]);
-  assert.equal(ship.skills.length,3);
+  assert.deepEqual(ship.skills, [radar, booster, "adrenaline-rush", skills.DAMAGE_CONTROL]);
   assert.equal(skills.usesRemaining(ship,radar),3);
   assert.equal(skills.usesRemaining(ship,booster),3);
 });

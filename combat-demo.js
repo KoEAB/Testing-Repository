@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-91",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-91",
-    hit: "images/sounds/hit.mp3?v=navy-91",
-    hit2: "images/sounds/hit-2.mp3?v=navy-91",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-91",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-91`)
+    controlClick: "images/sounds/control-click.wav?v=navy-92",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-92",
+    hit: "images/sounds/hit.mp3?v=navy-92",
+    hit2: "images/sounds/hit-2.mp3?v=navy-92",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-92",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-92`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1146,8 +1146,18 @@
     });
     consumableButtons.forEach((button) => {
       const id = button.dataset.consumable, skill = skillRules.definitions[id];
-      button.hidden = !skillRules.hasSkill(selectedUnit, id);
-      button.disabled = !canControl || !skillRules.canActivate(selectedUnit, id);
+      // Developer mode can inspect an inactive ship's protection during the opposing phase.
+      const ship = selectedUnit || (developerMode && id === skillRules.DAMAGE_CONTROL ? inspectedEnemy : null);
+      button.hidden = !skillRules.hasSkill(ship, id);
+      button.disabled = !canControl || !skillRules.canActivate(ship, id, battleFlow.phaseIndex);
+      if (id === skillRules.DAMAGE_CONTROL) {
+        const { protection } = skillRules.damageControlStatus(ship, battleFlow.phaseIndex);
+        if (protection) button.dataset.protection = protection;
+        else delete button.dataset.protection;
+        button.setAttribute("aria-pressed", String(Boolean(protection)));
+        button.title = ship ? `${skill.name} (R) · ${skillStatus(ship, id)}` : `${skill.name} (R)`;
+        return;
+      }
       const active = skillRules.turnsRemaining(selectedUnit, id) > 0;
       button.classList.toggle("is-loaded", active);
       button.setAttribute("aria-pressed", String(active));
@@ -1156,6 +1166,13 @@
   }
 
   function skillStatus(ship, id) {
+    if (id === skillRules.DAMAGE_CONTROL) {
+      const { protection, cooldown } = skillRules.damageControlStatus(ship, battleFlow.phaseIndex);
+      if (protection === "active") return "Protected this phase";
+      if (protection === "pending") return "Protection starts next enemy phase";
+      if (cooldown) return `Cooldown · ${cooldown} turn${cooldown === 1 ? "" : "s"} remaining`;
+      return ship.fires.length ? "Ready" : "No active negative effects";
+    }
     const skill = skillRules.definitions[id];
     if (skill.kind === "passive") return skillRules.adrenalineActive(ship) ? "Active · +1 salvo / turn" : "Below 50% HP to activate";
     const remaining = skillRules.turnsRemaining(ship, id), cooldown = skillRules.cooldownRemaining(ship, id);
@@ -1165,13 +1182,14 @@
   }
 
   function activateConsumable(id) {
-    if (!battleFlow.canControl(selectedUnit) || isAnimating || !skillRules.activate(selectedUnit, id)) return;
+    if (!battleFlow.canControl(selectedUnit) || isAnimating || !skillRules.activate(selectedUnit, id, battleFlow.phaseIndex)) return;
     const skill = skillRules.definitions[id];
     if (id === "surveillance-radar") animateRadarSweep(selectedUnit, skill.range);
+    const status = id === skillRules.DAMAGE_CONTROL ? "Fires extinguished" : `${skill.name} active`;
     updateDetection();
     refreshUnitDisplay(selectedUnit);
-    updateDetailPanel(selectedUnit, `${skill.name} active`);
-    unitReadout.textContent = `${selectedUnit.label} · ${skill.name} active`;
+    updateDetailPanel(selectedUnit, status);
+    unitReadout.textContent = `${selectedUnit.label} · ${status}`;
     recordEvent(`${selectedUnit.label} activated ${skill.name}.`, [], [selectedUnit.team]);
   }
 
@@ -2199,7 +2217,7 @@
 
   function hasRemainingActions(ship) {
     if (!battleFlow.canControl(ship)) return false;
-    if (ship.skills.some((id) => skillRules.canActivate(ship, id))) return true;
+    if (ship.skills.some((id) => skillRules.canActivate(ship, id, battleFlow.phaseIndex))) return true;
     if (!ship.moved && calculateReachable(ship).distance.size > 0) return true;
     if (gunsReady(ship)) {
       for (const key of calculateRadius(ship, ship.gunRange)) {
@@ -2614,11 +2632,12 @@
       return;
     }
     clearAmmoConfirmation();
-    if (!shortcutAllowed || !["e", "q", "y", "o"].includes(key)) return;
+    if (!shortcutAllowed || !["e", "q", "y", "o", "r"].includes(key)) return;
     event.preventDefault();
     if (key === "q") requestPhaseAdvance();
     else if (key === "y") activateConsumable("surveillance-radar");
     else if (key === "o") activateConsumable("main-battery-reload-booster");
+    else if (key === "r") activateConsumable(skillRules.DAMAGE_CONTROL);
     else activateFireRemainingSkill();
   });
   developerPanelToggle.addEventListener("click", () => {
