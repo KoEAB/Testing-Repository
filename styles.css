@@ -2393,17 +2393,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-95") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-96") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-95");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-95");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-96");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-96");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-95");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-96");
 }
 
 .hex-cell {
@@ -2441,8 +2441,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-95"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-95"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-96"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-96"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2984,7 +2984,7 @@ p {
   pointer-events: auto;
 }
 
-.combat-skills button[disabled] { cursor: default; opacity: 0.5; }
+.combat-skills button[disabled] { cursor: default; }
 .combat-skills button:hover:not(:disabled),
 .combat-skills button:focus-visible { border-color: #fff; outline: none; }
 .combat-skills kbd { position: relative; z-index: 1; color: var(--gold); font: 600 15px var(--sans); }
@@ -2996,6 +2996,7 @@ p {
   background: #000;
 }
 
+.combat-skills [data-ammo]:disabled { opacity: 0.5; }
 .combat-skills .ammo-button.is-loaded { border-color: #fff; box-shadow: 0 0 0 2px var(--gold) inset; }
 .combat-skills .ammo-button.is-pending {
   outline: 2px solid var(--gold);
@@ -3003,7 +3004,6 @@ p {
 }
 
 .combat-skills button[hidden] { display: none; }
-.combat-skills button:is([data-protection], [data-cooldown], .is-active) { opacity: 1; }
 .combat-skills :where([data-protection], [data-cooldown], .consumable-button.is-loaded, .is-active)::after {
   position: absolute;
   inset: 1px;
@@ -3042,21 +3042,14 @@ p {
 .combat-skills .skill-uses {
   position: absolute;
   z-index: 1;
-  right: 2px;
-  bottom: 2px;
-  min-width: 12px;
-  padding: 2px;
-  border-radius: var(--small-corner-radius);
-  background: rgba(0, 0, 0, 0.85);
+  right: 4px;
+  bottom: 4px;
   color: #fff;
   font: 700 11px/1 var(--sans);
   font-variant-numeric: tabular-nums;
-  text-align: center;
   pointer-events: none;
 }
 
-.combat-skills button:disabled:has(.skill-uses) { opacity: 1; }
-.combat-skills button:disabled:has(.skill-uses) > :is(img, kbd) { opacity: 0.5; }
 .unit-skill-status { display: grid; gap: 6px; text-align: right; }
 .combat-skills .ammo-button img { display: block; width: 40px; height: 40px; object-fit: contain; background: #000; border-radius: var(--small-corner-radius); }
 .combat-skills :is(.ammo-button, [data-cooldown]) kbd {

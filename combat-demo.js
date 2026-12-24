@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-95",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-95",
-    hit: "images/sounds/hit.mp3?v=navy-95",
-    hit2: "images/sounds/hit-2.mp3?v=navy-95",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-95",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-95`)
+    controlClick: "images/sounds/control-click.wav?v=navy-96",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-96",
+    hit: "images/sounds/hit.mp3?v=navy-96",
+    hit2: "images/sounds/hit-2.mp3?v=navy-96",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-96",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-96`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1147,7 +1147,7 @@
   }
 
   function updateSkillCooldown(button, cooldown) {
-    if (cooldown > 0) button.dataset.cooldown = `${cooldown} turn${cooldown === 1 ? "" : "s"}`;
+    if (cooldown > 0) button.dataset.cooldown = String(cooldown);
     else delete button.dataset.cooldown;
   }
 
@@ -1166,7 +1166,7 @@
     updateSkillUses(fireRemainingButton, selectedUnit?.gunAttacksRemaining);
     updateSkillCooldown(fireRemainingButton, showGunControls && selectedUnit.gunReloadPending ? 1 : 0);
     fireRemainingButton.title = showGunControls
-      ? `Fire remaining salvos (E) · ${selectedUnit.gunAttacksRemaining} salvos left${selectedUnit.gunReloadPending ? " · Guns reload next turn" : ""}`
+      ? `Fire remaining salvos (E) · ${selectedUnit.gunAttacksRemaining} salvos left${selectedUnit.gunReloadPending ? " · Guns reloading" : ""}`
       : "Fire remaining salvos (E)";
     [apButton, heButton].forEach((button) => {
       const available = showGunControls && canControl;
@@ -1209,7 +1209,7 @@
       const { protection, cooldown } = skillRules.damageControlStatus(ship, battleFlow.phaseIndex);
       if (protection === "active") return "Protected this phase";
       if (protection === "pending") return "Protection starts next enemy phase";
-      if (cooldown) return `Cooldown · ${cooldown} turn${cooldown === 1 ? "" : "s"} remaining`;
+      if (cooldown) return `Cooldown remaining · ${cooldown}`;
       return ship.fires.length ? "Ready" : "No active negative effects";
     }
     if (id === skillRules.REPAIR_PARTY) {
@@ -1217,7 +1217,7 @@
       const uses = skillRules.usesRemaining(ship, id);
       const { charges } = skillRules.repairPartyConfig(ship);
       const state = active ? "Active · heals at phase end"
-        : cooldown ? `Cooldown · ${cooldown} turn${cooldown === 1 ? "" : "s"} remaining`
+        : cooldown ? `Cooldown remaining · ${cooldown}`
         : !uses ? "No uses remaining" : ship.health >= ship.maxHealth ? "Hull at full HP" : "Ready";
       return `${state} · ${uses}/${charges} uses left`;
     }
@@ -1225,8 +1225,8 @@
     if (skill.kind === "passive") return skillRules.adrenalineActive(ship) ? "Active · +1 salvo / turn" : "Below 50% HP to activate";
     const remaining = skillRules.turnsRemaining(ship, id), cooldown = skillRules.cooldownRemaining(ship, id);
     const uses = skillRules.usesRemaining(ship, id);
-    return `${remaining ? `Active · ${remaining} Next Turn${remaining === 1 ? "" : "s"} remaining`
-      : cooldown ? `Cooldown · ${cooldown} Next Turns remaining` : uses ? "Ready" : "No uses remaining"} · ${uses}/${skill.charges} uses left`;
+    return `${remaining ? `Active · ${remaining} remaining`
+      : cooldown ? `Cooldown remaining · ${cooldown}` : uses ? "Ready" : "No uses remaining"} · ${uses}/${skill.charges} uses left`;
   }
 
   function activateConsumable(id) {
