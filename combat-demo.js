@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-98",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-98",
-    hit: "images/sounds/hit.mp3?v=navy-98",
-    hit2: "images/sounds/hit-2.mp3?v=navy-98",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-98",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-98`)
+    controlClick: "images/sounds/control-click.wav?v=navy-99",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-99",
+    hit: "images/sounds/hit.mp3?v=navy-99",
+    hit2: "images/sounds/hit-2.mp3?v=navy-99",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-99",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-99`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -239,6 +239,9 @@
   let aimState = null;
   let mode = null;
   let isAnimating = false;
+  let battleResult = null;
+  const playerObjective = concealmentDemo ? window.NAVAL_AI.elimination : null;
+  const redCommander = concealmentDemo ? createRedCommander() : null;
   let firingRemainingSalvos = false;
   let placementOrder = null;
   let setupMode = false;
@@ -551,7 +554,7 @@
     marker.classList.toggle("is-wreck", isSunk && !isDeathMarker);
     marker.classList.toggle("is-death-marker", isDeathMarker);
     marker.querySelector(".unit-health").hidden = isSunk;
-    marker.querySelector(".unit-actions").hidden = isSunk || shipType.team !== battleFlow.activeTeam;
+    marker.querySelector(".unit-actions").hidden = isSunk || !battleFlow.canControl(shipType);
     marker.querySelector(".unit-detection-dot").hidden = !developerMode && shipType.team !== battleFlow.viewTeam;
     if (isDeathMarker) marker.setAttribute("aria-label", `${shipType.team} death marker: ${shipType.label}, sunk at ${coordinateLabel(shipType.column, shipType.row)}`);
     else if (isSunk) marker.setAttribute("aria-label", `${shipType.team} wreck: ${shipType.label}, sunk at ${coordinateLabel(shipType.column, shipType.row)}`);
@@ -600,6 +603,7 @@
   }
 
   function updateDetection() {
+    if (redCommander) redCommander.remember(redObservation(), battleFlow.turn);
     shipTypes.forEach((ship) => {
       const marker = unitElements.get(ship.id);
       if (!marker) return;
@@ -849,13 +853,13 @@
     return neighborPositions(column, row).filter(insideMap);
   }
 
-  function occupiedCells(exceptId) {
-    return new Set(shipTypes.filter((ship) => ship.id !== exceptId && ship.health > 0).map((ship) => cellKey(ship.column, ship.row)));
+  function occupiedCells(exceptId, units = shipTypes) {
+    return new Set(units.filter((ship) => ship.id !== exceptId && ship.health > 0).map((ship) => cellKey(ship.column, ship.row)));
   }
 
-  function calculateReachable(shipType) {
+  function calculateReachable(shipType, units = shipTypes) {
     const startKey = cellKey(shipType.column, shipType.row);
-    const blocked = occupiedCells(shipType.id);
+    const blocked = occupiedCells(shipType.id, units);
     const distance = new Map([[startKey, 0]]);
     const previous = new Map();
     const queue = [startKey];
@@ -897,11 +901,8 @@
   }
 
   function turretGroupsForHeading(shipType, targetKey, heading) {
-    const from = cellCenter(shipType.column, shipType.row);
-    const target = parseCellKey(targetKey);
-    const to = cellCenter(target.column, target.row);
-    const bearing = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-    const relativeAngle = ((bearing - heading + 540) % 360) - 180;
+    const bearing = bearingBetween(shipType, parseCellKey(targetKey));
+    const relativeAngle = ((bearing - heading) % 360 + 540) % 360 - 180;
     const offBow = Math.abs(relativeAngle);
     const groups = shipType.salvoPattern || [shipType.shellCount];
     return groups.map((shells, index) => {
@@ -1321,14 +1322,18 @@
   function loadAmmunition(type) {
     if (!battleFlow.canControl(selectedUnit) || !ATTACK_CODES.has(selectedUnit.code) ||
         isAnimating || selectedUnit.shellType === type) return;
-    selectedUnit.shellType = type;
-    selectedUnit.gunReloadPending = true;
+    switchAmmo(selectedUnit, type);
     playRandomReloaded();
     showMovementArea(selectedUnit);
     refreshUnitDisplay(selectedUnit);
     updateDetailPanel(selectedUnit, `${type} selected · guns reload next turn`);
     unitReadout.textContent = `${selectedUnit.code} · ${type} selected · reloading`;
-    recordEvent(`${selectedUnit.label} switched to ${type}; guns reload next turn.`, [], [selectedUnit.team]);
+  }
+
+  function switchAmmo(ship, type) {
+    ship.shellType = type;
+    ship.gunReloadPending = true;
+    recordEvent(`${ship.label} switched to ${type}; guns reload next turn.`, [], [ship.team]);
   }
 
   function setMarkerHeading(shipType, targetCell, options = {}) {
@@ -1564,14 +1569,14 @@
     unitReadout.textContent = "Select a ship-type marker";
   }
 
-  function buildPath(targetKey) {
+  function buildPath(targetKey, route = reachableState) {
     const path = [];
     let currentKey = targetKey;
-    while (currentKey && currentKey !== reachableState.startKey) {
+    while (currentKey && currentKey !== route.startKey) {
       path.unshift(currentKey);
-      currentKey = reachableState.previous.get(currentKey);
+      currentKey = route.previous.get(currentKey);
     }
-    return currentKey === reachableState.startKey ? path : [];
+    return currentKey === route.startKey ? path : [];
   }
 
   function pointIntersectsLand(point, clearance = 18, ignoredKeys = null) {
@@ -1648,7 +1653,16 @@
     if (!path.length) return;
     isAnimating = true;
     mode = null;
-    const shipType = selectedUnit;
+    await moveShip(selectedUnit, targetKey, path, true);
+    isAnimating = false;
+    clearTacticalHighlights();
+    markSelectedOrigin(selectedUnit);
+    updateConcealmentOutline(selectedUnit);
+    updateDetailPanel(selectedUnit, "Movement complete");
+    unitReadout.textContent = `${selectedUnit.code} · Movement complete`;
+  }
+
+  async function moveShip(shipType, targetKey, path, playerOrder) {
     const originLabel = coordinateLabel(shipType.column, shipType.row);
     const marker = unitElements.get(shipType.id);
     const targetCell = parseCellKey(targetKey);
@@ -1662,16 +1676,19 @@
     const routePoints = landInWay ? simplifyLandRoute(navigablePoints) : [startPoint, targetPoint];
     marker.dataset.lastRoute = landInWay ? "detour" : "direct";
     marker.dataset.routeSegments = String(routePoints.length - 1);
-    clearTacticalHighlights();
-    if (landInWay) path.forEach((key) => highlightTile(key, "is-route"));
+    if (playerOrder) {
+      clearTacticalHighlights();
+      if (landInWay) path.forEach((key) => highlightTile(key, "is-route"));
+      updateDetailPanel(shipType, "Underway");
+      unitReadout.textContent = `${shipType.code} · Underway`;
+    }
     marker.classList.add("is-moving");
-    updateDetailPanel(shipType, "Underway");
-    unitReadout.textContent = `${shipType.code} · Underway`;
     for (let index = 1; index < routePoints.length; index += 1) {
       const from = routePoints[index - 1];
       const to = routePoints[index];
       const previousHeading = Number(marker.dataset.heading || shipType.heading);
       const nextHeading = setHeadingBetween(shipType, from, to, { commit: true });
+      if (!unitIsVisible(shipType)) continue;
       if (Math.abs(nextHeading - previousHeading) > 1) await wait(TURN_DURATION);
       const movement = marker.animate([
         { left: `${from.x}px`, top: `${from.y}px` },
@@ -1692,14 +1709,8 @@
     refreshUnitDisplay(shipType);
     refreshDeathMarkerVisibility();
     updateDetection();
-    updateConcealmentOutline(shipType);
     renderDeveloperLists();
     marker.classList.remove("is-moving");
-    isAnimating = false;
-    clearTacticalHighlights();
-    markSelectedOrigin(shipType);
-    updateDetailPanel(shipType, "Movement complete");
-    unitReadout.textContent = `${shipType.code} · Movement complete`;
     recordEvent(`${shipType.label} moved from ${originLabel} to ${coordinateLabel(targetCell.column, targetCell.row)}${landInWay ? " around land" : ""}.`, [], [shipType.team]);
   }
 
@@ -1712,9 +1723,9 @@
     return effect;
   }
 
-  function unitAt(key, exceptId) {
+  function unitAt(key, exceptId, viewer = battleFlow.viewTeam) {
     return shipTypes.find((ship) => ship.id !== exceptId && ship.health > 0 && cellKey(ship.column, ship.row) === key &&
-      unitIsVisible(ship));
+      (developerMode || visibleToTeam(ship, viewer)));
   }
 
   function targetIsFriendly(key, attacker) {
@@ -1848,7 +1859,7 @@
     const sideX = -forwardY;
     const sideY = forwardX;
     const flightAngle = Math.atan2(travelY, travelX) * 180 / Math.PI;
-    const navalTarget = unitAt(targetKey, shipType.id);
+    const navalTarget = unitAt(targetKey, shipType.id, shipType.team);
     const groups = firingGroups || (shipType.salvoPattern || [shipType.shellCount]).map((shells, index) => ({ shells, index }));
     const shellCount = groups.reduce((sum, group) => sum + group.shells, 0);
     const shellFlightMs = Math.max(250, 440 * MIN_AP_SHELL_VELOCITY / (loadedShellVelocity(shipType) ?? MIN_AP_SHELL_VELOCITY));
@@ -1860,12 +1871,13 @@
     shipType.lastSalvo = salvo;
     recordEvent(`${shipType.label} fired ${salvo.shellType} at ${navalTarget?.label || coordinateLabel(target.column, target.row)}.`, [shipType, ...(navalTarget ? [navalTarget] : [])]);
     const launchVisible = unitIsVisible(shipType);
+    const tempo = concealmentDemo && battleFlow.phase === "red" ? 0.55 : 1;
     const formationDecks = new Map();
     const formations = groups.map((group) => turretShellFormation(
       group.shells, group.index, shipType.salvoPattern?.length || groups.length, formationDecks));
     const shots = groups.map(async (group, groupIndex) => {
       const groupSize = group.shells;
-      const groupStart = groupIndex * (shipType.salvoGroupGapMs ?? 170);
+      const groupStart = groupIndex * (shipType.salvoGroupGapMs ?? 170) * tempo;
       // Turrets fire in sequence; every shell from one turret starts in the same frame.
       await wait(groupStart);
       const flash = createEffect("muzzle-flash", origin);
@@ -1887,7 +1899,7 @@
         const animation = shell.animate([
           { left: `${origin.x + offsetX}px`, top: `${origin.y + offsetY}px`, opacity: 1 },
           { left: `${destination.x + offsetX}px`, top: `${destination.y + offsetY}px`, opacity: 1 }
-        ], { duration: shellFlightMs, easing: "cubic-bezier(.35,.05,.75,.95)", fill: "forwards" });
+        ], { duration: shellFlightMs * tempo, easing: "cubic-bezier(.35,.05,.75,.95)", fill: "forwards" });
         shellFlights.push(animation.finished.finally(() => shell.remove()));
       }
       await Promise.all([flashFinished, ...shellFlights]);
@@ -1898,11 +1910,12 @@
     const impactClass = landCells.has(targetKey) || (navalTarget && hit)
       ? (salvo.shellType === "HE" ? "impact-he-explosion" : "impact-explosion") : "impact-splash";
     const impact = createEffect(impactClass, destination);
+    impact.hidden = !launchVisible && (!navalTarget || !unitIsVisible(navalTarget));
     const impactAnimation = impact.animate([
       { opacity: 0, transform: "translate(-50%, -50%) scale(.15)" },
       { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.35 },
       { opacity: 0, transform: "translate(-50%, -50%) scale(1.65)" }
-    ], { duration: 550, easing: "ease-out", fill: "forwards" });
+    ], { duration: 550 * tempo, easing: "ease-out", fill: "forwards" });
     if (navalTarget && hit && navalTarget.health > 0) {
       salvo.damageDealt = applyDamage(navalTarget, salvo.totalDamage, shipType);
       const newFires = startSalvoFires(shipType, navalTarget, salvo, battleFlow);
@@ -1910,12 +1923,18 @@
         recordEvent(`Fire started at ${navalTarget.label}'s ${fire.zone}.`, [navalTarget]);
       }
       if (newFires.length) refreshUnitDisplay(navalTarget);
-      showDamagePopup(destination, salvo.damageDealt);
+      if (unitIsVisible(navalTarget)) showDamagePopup(destination, salvo.damageDealt);
     }
     await impactAnimation.finished;
     impact.remove();
     recordEvent(`${shipType.label} salvo result: ${summarizeSalvo(salvo)}.`, [], [shipType.team]);
     return salvo;
+  }
+
+  function spendSalvo(ship) {
+    ship.gunAttacksRemaining -= 1;
+    ship.attacked = ship.gunAttacksRemaining <= 0;
+    refreshUnitDisplay(ship);
   }
 
   async function fireVolley(targetKey, useRemaining = false, firingGroups) {
@@ -1950,9 +1969,7 @@
         ? resolveSalvo(shipType, initialTarget, firingGroups.reduce((sum, group) => sum + group.shells, 0))
         : null;
       if (preparedSalvo) projectedDamage += preparedSalvo.totalDamage;
-      shipType.gunAttacksRemaining -= 1;
-      shipType.attacked = shipType.gunAttacksRemaining <= 0;
-      refreshUnitDisplay(shipType);
+      spendSalvo(shipType);
       updateDetailPanel(shipType, useRemaining ? `Firing salvo ${index + 1} of ${salvoCount}` : "Firing volley");
       unitReadout.textContent = `${shipType.code} · Salvo ${index + 1} of ${salvoCount}`;
       volleys.push(animateVolley(shipType, targetKey, firingGroups, preparedSalvo));
@@ -1971,6 +1988,7 @@
     renderDeveloperLists();
     isAnimating = false;
     firingRemainingSalvos = false;
+    if (finishPlayerBattle()) return;
     if (shipType.gunAttacksRemaining > 0) showAttackArea(shipType);
     else if (!shipType.moved) showMovementArea(shipType);
     else markSelectedOrigin(shipType);
@@ -1982,8 +2000,8 @@
     unitReadout.textContent = `${shipType.code} · ${status}`;
   }
 
-  function torpedoIsVisible(torpedo, point) {
-    if (developerMode || torpedo.team === battleFlow.viewTeam) return true;
+  function torpedoIsVisible(torpedo, point, viewer = battleFlow.viewTeam) {
+    if (developerMode || torpedo.team === viewer) return true;
     const cell = torpedoGeometry.cellAt(point);
     return combatRules.isDetected({ ...cell, team: torpedo.team, health: 1, concealmentRange: torpedo.concealmentRange }, shipTypes);
   }
@@ -2029,7 +2047,7 @@
     ).map((enemy) => ({ enemy, groups: turretGroupsForHeading(enemy, key, enemy.heading).filter((group) => group.ready) }))
       .filter(({ groups }) => groups.length);
     if (!reactions.length) return;
-    updateDetailPanel(ship, "Receiving reaction fire before launch");
+    if (ship === selectedUnit) updateDetailPanel(ship, "Receiving reaction fire before launch");
     const results = await Promise.all(reactions.map(({ enemy, groups }) => {
       const to = spread.origin, from = cellCenter(enemy.column, enemy.row);
       const bearing = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
@@ -2060,41 +2078,7 @@
     mode = null;
     refreshSkillButton();
     try {
-      const bearing = Math.atan2(spread.middle.y - spread.origin.y, spread.middle.x - spread.origin.x) * 180 / Math.PI;
-      const difference = ((bearing - shipType.heading + 540) % 360) - 180;
-      shipType.angleWhenFiring = difference;
-      shipType.broadsideWhenFiring = difference >= 0 ? "right" : "left";
-      // Submarines fire ahead; destroyers use the nearer broadside.
-      const heading = ["SS", "SSV"].includes(shipType.code) ? bearing : bearing + (difference >= 0 ? -90 : 90);
-      const marker = unitElements.get(shipType.id);
-      marker.dataset.heading = String(heading);
-      marker.style.setProperty("--heading", `${heading}deg`);
-      shipType.heading = heading;
-      clearTacticalHighlights();
-      markSelectedOrigin(shipType);
-      updateDetailPanel(shipType, "Preparing torpedo launch");
-      await wait(TURN_DURATION);
-      if (["DD", "DE"].includes(shipType.code)) await resolveLaunchReactions(shipType, spread);
-      if (shipType.health <= 0) {
-        recordEvent(`${shipType.label} was sunk before its torpedoes could launch.`, [shipType]);
-        return;
-      }
-      shipType.torpedoed = true;
-      shipType.torpedoReloadRemaining = shipType.torpedoReloadDuration;
-      for (const endpoint of spread.endpoints) {
-        const direction = Math.atan2(endpoint.y - spread.origin.y, endpoint.x - spread.origin.x) * 180 / Math.PI;
-        const torpedo = {
-          id: ++torpedoSequence, owner: shipType, team: shipType.team, origin: { ...spread.origin }, endpoint,
-          bearing: direction, alphaDamage: shipType.torpedoAlphaDamage,
-          travelN: shipType.torpedoTravelN, concealmentRange: shipType.torpedoConcealmentRange,
-          steps: 0, progress: 1 / shipType.torpedoRange, attemptedTargets: new Set()
-        };
-        torpedoes.push(torpedo);
-        renderTorpedo(torpedo);
-      }
-      refreshUnitDisplay(shipType);
-      const target = parseCellKey(targetKey);
-      recordEvent(`${shipType.label} launched ${shipType.torpedoCount} torpedoes toward ${coordinateLabel(target.column, target.row)}.`, [shipType]);
+      await launchSpread(shipType, targetKey, spread);
     } finally {
       isAnimating = false;
       nextTurnButton.disabled = false;
@@ -2109,6 +2093,47 @@
       }
       refreshSkillButton();
     }
+    finishPlayerBattle();
+  }
+
+  async function launchSpread(shipType, targetKey, spread) {
+    const bearing = Math.atan2(spread.middle.y - spread.origin.y, spread.middle.x - spread.origin.x) * 180 / Math.PI;
+    const difference = ((bearing - shipType.heading + 540) % 360) - 180;
+    shipType.angleWhenFiring = difference;
+    shipType.broadsideWhenFiring = difference >= 0 ? "right" : "left";
+    // Submarines fire ahead; destroyers use the nearer broadside.
+    const heading = ["SS", "SSV"].includes(shipType.code) ? bearing : bearing + (difference >= 0 ? -90 : 90);
+    const marker = unitElements.get(shipType.id);
+    marker.dataset.heading = String(heading);
+    marker.style.setProperty("--heading", `${heading}deg`);
+    shipType.heading = heading;
+    if (shipType === selectedUnit) {
+      clearTacticalHighlights();
+      markSelectedOrigin(shipType);
+      updateDetailPanel(shipType, "Preparing torpedo launch");
+    }
+    await wait(TURN_DURATION);
+    if (["DD", "DE"].includes(shipType.code)) await resolveLaunchReactions(shipType, spread);
+    if (shipType.health <= 0) {
+      recordEvent(`${shipType.label} was sunk before its torpedoes could launch.`, [shipType]);
+      return;
+    }
+    shipType.torpedoed = true;
+    shipType.torpedoReloadRemaining = shipType.torpedoReloadDuration;
+    for (const endpoint of spread.endpoints) {
+      const direction = Math.atan2(endpoint.y - spread.origin.y, endpoint.x - spread.origin.x) * 180 / Math.PI;
+      const torpedo = {
+        id: ++torpedoSequence, owner: shipType, team: shipType.team, origin: { ...spread.origin }, endpoint,
+        bearing: direction, alphaDamage: shipType.torpedoAlphaDamage,
+        travelN: shipType.torpedoTravelN, concealmentRange: shipType.torpedoConcealmentRange,
+        steps: 0, progress: 1 / shipType.torpedoRange, attemptedTargets: new Set()
+      };
+      torpedoes.push(torpedo);
+      renderTorpedo(torpedo);
+    }
+    refreshUnitDisplay(shipType);
+    const target = parseCellKey(targetKey);
+    recordEvent(`${shipType.label} launched ${shipType.torpedoCount} torpedoes toward ${coordinateLabel(target.column, target.row)}.`, [shipType]);
   }
 
   async function advanceTorpedoes(team) {
@@ -2287,8 +2312,199 @@
     return false;
   }
 
+  function redObservation() {
+    return window.NAVAL_AI.observe("enemy", shipTypes, torpedoes, {
+      visible: visibleToTeam,
+      torpedoRange: ship => TORPEDO_CODES.has(ship.code) ? ship.torpedoRange : 0,
+      readiness(ship) {
+        const available = id => skillRules.canActivate(ship, id, battleFlow.phaseIndex);
+        const heal = skillRules.repairPartyConfig(ship);
+        return {
+          spotted: shipIsDetected(ship), armed: ATTACK_CODES.has(ship.code),
+          ready: gunsReady(ship), tubes: torpedoesReady(ship),
+          reloading: ship.gunReloadPending, extinguish: available(skillRules.DAMAGE_CONTROL),
+          repair: available(skillRules.REPAIR_PARTY), healAmount: (heal?.healingFraction || 0) * ship.maxHealth,
+          radar: available("surveillance-radar"), radarRange: skillRules.definitions["surveillance-radar"].range,
+          boost: available("main-battery-reload-booster"),
+          salvoPattern: ship.salvoPattern?.slice(), turretPositions: ship.turretPositions?.slice(),
+          forwardFiringAngle: ship.forwardFiringAngle, backwardFiringAngle: ship.backwardFiringAngle
+        };
+      },
+      detectedTorpedo(projectile, team) {
+        const point = torpedoGeometry.interpolate(projectile.origin, projectile.endpoint, projectile.progress);
+        return torpedoIsVisible(projectile, point, team) ? torpedoGeometry.cellAt(point) : null;
+      }
+    });
+  }
+
+  function bearingBetween(from, to) {
+    const a = torpedoGeometry.center(from), b = torpedoGeometry.center(to);
+    return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  }
+
+  function estimateGunDamage(ship, cell, target, shellType) {
+    const attacker = { ...ship, shellType };
+    const range = hexDistance(cell, target);
+    const damage = combatRules.expectedShellDamage(attacker, target, range, bearingBetween(target, cell));
+    if (shellType === "AP") return damage * ship.shellCount;
+    const chance = window.NAVAL_COMBAT_RULES.heFireChance(ship.mainGunCaliberMm);
+    const hit = 1 - combatRules.calculateMissChance(attacker, target, range);
+    // Assign only partial value to future fire damage since the target can clear it.
+    const freeZones = FIRE_ZONES.length - target.fires;
+    const ignitions = freeZones * (1 - (1 - chance * hit / FIRE_ZONES.length) ** ship.shellCount);
+    return damage * ship.shellCount + ignitions * target.maxHealth * 0.045;
+  }
+
+  function chooseGunFacing(ship, target, contacts) {
+    const key = cellKey(target.column, target.row);
+    let best = null;
+    for (const option of calculateRadius(ship, AIM_RANGE)) {
+      const cell = parseCellKey(option);
+      const heading = bearingBetween(ship, cell);
+      const groups = turretGroupsForHeading(ship, key, heading).filter(group => group.ready);
+      if (!groups.length) continue;
+      let exposure = 0;
+      for (const enemy of contacts) {
+        if (hexDistance(ship, enemy) > enemy.gunRange || lineOfFireBlocked(enemy, cellKey(ship.column, ship.row))) continue;
+        const angle = (bearingBetween(ship, enemy) - heading) * Math.PI / 180;
+        exposure += Math.sin(angle) ** 2 * (enemy.code === "BB" ? 1.5 : 1);
+      }
+      const power = groups.reduce((sum, group) => sum + group.shells, 0) / ship.shellCount;
+      const score = power - exposure * (ship.health < ship.maxHealth * 0.4 ? 0.55 : 0.28);
+      if (!best || score > best.score) best = { cell, score };
+    }
+    return best?.cell;
+  }
+
+  function chooseSpread(ship, view) {
+    let best = null;
+    const options = {
+      inBounds: insideMap,
+      isLand: cell => landCells.has(cellKey(cell.column, cell.row)),
+      // Trace possible encounters without sampling combat RNG or hidden units.
+      random: () => 1
+    };
+    for (const key of calculateRadius(ship, ship.torpedoRange)) {
+      const cell = parseCellKey(key);
+      if (hexDistance(ship, cell) !== ship.torpedoRange || view.fleet.some(ally => !hexDistance(ally, cell))) continue;
+      const spread = torpedoSpread(ship, key);
+      if (!spread) continue;
+      let score = 0;
+      for (const endpoint of spread.endpoints) {
+        const bearing = Math.atan2(endpoint.y - spread.origin.y, endpoint.x - spread.origin.x) * 180 / Math.PI;
+        const trial = { team: ship.team, origin: spread.origin, endpoint, bearing,
+          travelN: 1, progress: 1 / ship.torpedoRange, steps: 0 };
+        const [flight] = torpedoGeometry.planTravel([trial], view.contacts, options);
+        for (const encounter of flight.misses) {
+          const target = encounter.target;
+          const immediate = hexDistance(ship, target) <= ship.torpedoRange / ship.torpedoTravelN;
+          score += torpedoRules.hitChance(target.heading, bearing) * (immediate ? 1 : 0.35);
+        }
+      }
+      if (ship.spotted) {
+        for (const enemy of view.contacts) {
+          if (hexDistance(ship, enemy) <= enemy.gunRange && torpedoRules.inLaunchSector(torpedoGeometry.center(enemy), spread) &&
+              !lineOfFireBlocked(enemy, cellKey(ship.column, ship.row))) score -= 0.25 * ship.maxHealth / ship.health;
+        }
+      }
+      if (score > 0.1 && (!best || score > best.score)) best = { cell, score };
+    }
+    return best?.cell;
+  }
+
+  function createRedCommander() {
+    return window.NAVAL_AI.createCommander({
+      width: COLUMNS, height: ROWS, distance: hexDistance, center: torpedoGeometry.center,
+      neighbors: cell => getNeighbors(cell.column, cell.row),
+      water: cell => !landCells.has(cellKey(cell.column, cell.row)),
+      clear: (cell, target) => !lineOfFireBlocked(cell, cellKey(target.column, target.row)),
+      reachable: (ship, known) => Array.from(calculateReachable(ship, known).distance.keys(), parseCellKey),
+      estimate: estimateGunDamage, aim: chooseGunFacing, spreads: chooseSpread
+    }, playerObjective);
+  }
+
+  async function executeRedOrder(order) {
+    const ship = shipTypes.find(unit => unit.team === "enemy" && unit.id === order.id);
+    if (!ship || ship.health <= 0 || ship.team !== battleFlow.activeTeam) return false;
+    if (order.skill) {
+      if (!skillRules.activate(ship, order.skill, battleFlow.phaseIndex)) return false;
+      refreshUnitDisplay(ship);
+      updateDetection();
+      recordEvent(`${ship.label} activated ${skillRules.definitions[order.skill].name}.`, [], [ship.team]);
+    } else if (order.move) {
+      const key = cellKey(order.move.column, order.move.row);
+      const view = redObservation();
+      const route = calculateReachable(ship, [...view.fleet, ...view.contacts]);
+      if (ship.moved || !route.distance.has(key)) return false;
+      const path = buildPath(key, route);
+      // Resolve physical obstructions only after the order has been committed.
+      const blocked = occupiedCells(ship.id);
+      const obstruction = path.findIndex(step => blocked.has(step));
+      if (obstruction >= 0) path.splice(obstruction);
+      ship.moved = true;
+      if (path.length) await moveShip(ship, path.at(-1), path, false);
+    } else if (order.fire) {
+      const key = cellKey(order.fire.column, order.fire.row);
+      const target = unitAt(key, ship.id, ship.team);
+      if (!gunsReady(ship) || !target || hexDistance(ship, target) > ship.gunRange ||
+          !canTargetWithGuns(ship, key) || !order.face || hexDistance(ship, order.face) > AIM_RANGE) return false;
+      const heading = setMarkerHeading(ship, order.face, { commit: true });
+      const groups = turretGroupsForHeading(ship, key, heading).filter(group => group.ready);
+      if (!groups.length) return false;
+      const angle = bearingBetween(ship, target) - heading;
+      ship.angleWhenFiring = ((angle % 360) + 540) % 360 - 180;
+      ship.broadsideWhenFiring = ship.angleWhenFiring >= 0 ? "right" : "left";
+      spendSalvo(ship);
+      const salvo = await animateVolley(ship, key, groups);
+      if (salvo.damageDealt) playEffect(target.health <= 0 ? SOUND_PATHS.enemyDestroyed : SOUND_PATHS.hit);
+    } else if (order.launch) {
+      const key = cellKey(order.launch.column, order.launch.row);
+      if (!torpedoesReady(ship) || !canTargetWithTorpedoes(ship, key)) return false;
+      await launchSpread(ship, key, torpedoSpread(ship, key));
+    } else if (order.ammo && ATTACK_CODES.has(ship.code) && !ship.gunReloadPending) {
+      switchAmmo(ship, order.ammo);
+      refreshUnitDisplay(ship);
+    } else return false;
+    return true;
+  }
+
+  async function playRedPhase() {
+    refreshPhaseUI();
+    await wait(350);
+    while (!playerObjective.result(shipTypes)) {
+      const order = redCommander.choose(redObservation(), battleFlow.turn);
+      if (!order) break;
+      if (!await executeRedOrder(order)) {
+        console.error("Invalid AI order", order);
+        break;
+      }
+    }
+  }
+
+  function finishPlayerBattle() {
+    if (!playerObjective) return false;
+    battleResult = playerObjective.result(shipTypes);
+    if (!battleResult) return false;
+    const result = battleResult === "draw" ? "Draw" : battleResult === "friendly" ? "Victory" : "Defeat";
+    phaseName.textContent = result;
+    nextTurnButton.disabled = true;
+    phaseButtonLabel.textContent = "Battle over";
+    recordEvent(result);
+    const end = document.createElement("dialog");
+    end.className = "combat-confirmation";
+    end.innerHTML = `<h2>${result}</h2><p>${battleResult === "draw" ? "Both fleets were lost." :
+      battleResult === "friendly" ? "You destroyed the Red fleet." : "The Green fleet was destroyed."}</p>
+      <div class="combat-confirmation-actions"><button type="button">Play again</button><button type="button">Campaign</button></div>`;
+    end.querySelector("button").onclick = () => location.reload();
+    end.querySelector("button:last-child").onclick = () => location.assign(exitCombatLink.href);
+    end.oncancel = event => event.preventDefault();
+    document.body.appendChild(end);
+    end.showModal();
+    return true;
+  }
+
   function requestPhaseAdvance() {
-    if (isAnimating || setupMode || terrainMode || confirmationDialog.open) return;
+    if (battleResult || isAnimating || setupMode || terrainMode || confirmationDialog.open) return;
     if (shipTypes.some(hasRemainingActions)) {
       showCombatConfirmation(battleFlow.buttonLabel, "Your fleet still has actions available.", advancePhase);
     } else {
@@ -2306,14 +2522,16 @@
     try {
       await advanceTorpedoes(battleFlow.activeTeam);
       resolvePhaseEffects();
+      if (finishPlayerBattle()) return;
       let turnEnded = battleFlow.advance();
       recordEvent(`${battleFlow.phase === "green" ? "Green" : "Red"} phase began.`);
       if (concealmentDemo && battleFlow.phase === "red") {
-        // AI integration point: red ends immediately, but its torpedoes still advance.
-        // The player's view remains green throughout the red phase.
+        await playRedPhase();
+        if (finishPlayerBattle()) return;
         await advanceTorpedoes("enemy");
         resolvePhaseEffects();
-        recordEvent("Red phase ended (AI placeholder).");
+        if (finishPlayerBattle()) return;
+        recordEvent("Red phase ended.");
         turnEnded = battleFlow.advance();
       }
       if (turnEnded) restoreTurnActions();
@@ -2322,7 +2540,7 @@
       if (turnEnded) recordEvent(`Turn ${battleFlow.turn} began · Green phase.`);
     } finally {
       isAnimating = false;
-      nextTurnButton.disabled = false;
+      nextTurnButton.disabled = Boolean(battleResult);
       refreshSkillButton();
     }
   }
@@ -2677,7 +2895,7 @@
   heButton.addEventListener("click", () => loadAmmunition("HE"));
   consumableButtons.forEach((button) => button.addEventListener("click", () => activateConsumable(button.dataset.consumable)));
   window.addEventListener("keydown", (event) => {
-    if (event.repeat || confirmationDialog.open) return;
+    if (battleResult || event.repeat || confirmationDialog.open) return;
     const key = event.key.toLowerCase();
     const shortcutAllowed = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       !event.target.closest("input, select, textarea, [contenteditable]");

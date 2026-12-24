@@ -2393,17 +2393,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-98") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-99") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-98");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-98");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-99");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-99");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-98");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-99");
 }
 
 .hex-cell {
@@ -2441,8 +2441,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-98"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-98"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-99"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-99"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);

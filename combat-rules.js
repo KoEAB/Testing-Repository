@@ -116,7 +116,7 @@
       return Math.max(0.05, Math.min(0.90, chance));
     }
 
-    function resolveSalvo(attacker, target, { distance, incomingBearing, shellCount = attacker.shellCount, random = Math.random }) {
+    function shellChances(attacker, target, distance, incomingBearing) {
       const relativeAngle = ((incomingBearing - target.heading) % 360 + 540) % 360 - 180;
       const aspectRadians = Math.abs(relativeAngle) * Math.PI / 180;
       const broadside = Math.sin(aspectRadians) ** 2;
@@ -126,7 +126,7 @@
       const sizeDisadvantage = Math.max(0, sizeOf(target.code) - sizeOf(attacker.code));
       const angleFromEnd = Math.min(Math.abs(relativeAngle), 180 - Math.abs(relativeAngle));
       const missChance = calculateMissChance(attacker, target, distance, sternQuarter);
-      const shellType = attacker.shellType;
+
       const ricochetChance = broadside >= 0.98 ? 0 : Math.min(0.55,
         Math.max(0.03, 0.32 - 0.075 * sizeAdvantage) * (1 - broadside) +
         0.13 * bowQuarter * Math.max(0.35, 1 - 0.18 * sizeAdvantage));
@@ -145,6 +145,26 @@
         (destroyerTarget && attacker.mainGunCaliberMm >= 203 ? 0.5 * closeOverPenProgress : 0));
       const heNonPenChance = destroyerTarget ? 0 : Math.min(0.78,
         0.26 + 0.24 * (1 - broadside) + 0.06 * sizeDisadvantage);
+      return { relativeAngle, missChance, heNonPenChance, ricochetChance, nonPenChance, citadelChance, overPenChance };
+    }
+
+    function expectedShellDamage(attacker, target, distance, incomingBearing) {
+      const chances = shellChances(attacker, target, distance, incomingBearing);
+      const hit = 1 - chances.missChance;
+      if (attacker.shellType === "HE") {
+        return hit * (1 - chances.heNonPenChance) * Math.round(attacker.heAlphaDamage / 3);
+      }
+      const effective = Math.max(0, 1 - chances.ricochetChance - chances.nonPenChance);
+      const citadel = Math.min(effective, chances.citadelChance);
+      const overPen = Math.min(effective - citadel, chances.overPenChance);
+      return hit * (citadel * attacker.alphaDamage + overPen * Math.round(attacker.alphaDamage * 0.1) +
+        (effective - citadel - overPen) * Math.round(attacker.alphaDamage / 3));
+    }
+
+    function resolveSalvo(attacker, target, { distance, incomingBearing, shellCount = attacker.shellCount, random = Math.random }) {
+      const { relativeAngle, missChance, heNonPenChance, ricochetChance, nonPenChance, citadelChance, overPenChance } =
+        shellChances(attacker, target, distance, incomingBearing);
+      const shellType = attacker.shellType;
       const shells = Array.from({ length: shellCount }, () => {
         if (random() < missChance) return { outcome: "miss", damage: 0 };
         const roll = random();
@@ -161,7 +181,7 @@
         totalDamage: shells.reduce((sum, shell) => sum + shell.damage, 0), damageDealt: 0 };
     }
 
-    return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, resolveSalvo };
+    return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
   const api = { createCombatRules, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
