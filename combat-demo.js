@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-96",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-96",
-    hit: "images/sounds/hit.mp3?v=navy-96",
-    hit2: "images/sounds/hit-2.mp3?v=navy-96",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-96",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-96`)
+    controlClick: "images/sounds/control-click.wav?v=navy-97",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-97",
+    hit: "images/sounds/hit.mp3?v=navy-97",
+    hit2: "images/sounds/hit-2.mp3?v=navy-97",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-97",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-97`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1104,15 +1104,6 @@
     }
     detailSalvo.previousElementSibling.textContent = privateState ? "Loaded salvo" : "Salvo";
     [detailAmmo, detailLastSalvo].forEach((field) => { field.parentElement.hidden = !canAttack || !privateState; });
-    const skillsRow = detailPanel.querySelector("#unit-detail-skills-row");
-    skillsRow.hidden = shipType.skills.length === 0;
-    const skillStatuses = detailPanel.querySelector("#unit-detail-skills");
-    skillStatuses.replaceChildren(...shipType.skills.map((id) => {
-      const entry = document.createElement("span");
-      const skill = skillRules.definitions[id];
-      entry.textContent = skill.name + (privateState ? ` · ${skillStatus(shipType, id)}` : "");
-      return entry;
-    }));
     const canOrder = battleFlow.canControl(shipType);
     gunOrderButton.hidden = !canAttack || !canOrder;
     gunOrderButton.disabled = !gunsReady(shipType);
@@ -1163,7 +1154,6 @@
     fireRemainingButton.disabled = !ready;
     fireRemainingButton.classList.toggle("is-active", salvoSkillActive);
     fireRemainingButton.setAttribute("aria-pressed", String(Boolean(salvoSkillActive)));
-    updateSkillUses(fireRemainingButton, selectedUnit?.gunAttacksRemaining);
     updateSkillCooldown(fireRemainingButton, showGunControls && selectedUnit.gunReloadPending ? 1 : 0);
     fireRemainingButton.title = showGunControls
       ? `Fire remaining salvos (E) · ${selectedUnit.gunAttacksRemaining} salvos left${selectedUnit.gunReloadPending ? " · Guns reloading" : ""}`
@@ -1222,7 +1212,6 @@
       return `${state} · ${uses}/${charges} uses left`;
     }
     const skill = skillRules.definitions[id];
-    if (skill.kind === "passive") return skillRules.adrenalineActive(ship) ? "Active · +1 salvo / turn" : "Below 50% HP to activate";
     const remaining = skillRules.turnsRemaining(ship, id), cooldown = skillRules.cooldownRemaining(ship, id);
     const uses = skillRules.usesRemaining(ship, id);
     return `${remaining ? `Active · ${remaining} remaining`
