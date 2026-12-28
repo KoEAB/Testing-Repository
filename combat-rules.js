@@ -68,7 +68,7 @@
   // alternative arrival bearings so the next leg can use a gentler route.
   function planCourses(ship, candidates, { distance, bearing, isClear }) {
     const keyOf = cell => `${cell.column},${cell.row}`;
-    const origin = { cell: ship, path: [], heading: ship.heading, remaining: ship.turnLimit, distance: 0 };
+    const origin = { cell: ship, path: [], heading: ship.heading, remaining: ship.travelTurnAngle / 2, distance: 0 };
     const buckets = Array.from({ length: ship.movementRange + 1 }, () => new Map());
     const courses = new Map();
     buckets[0].set(keyOf(ship), origin);

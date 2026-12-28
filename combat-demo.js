@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-106",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-106",
-    hit: "images/sounds/hit.mp3?v=navy-106",
-    hit2: "images/sounds/hit-2.mp3?v=navy-106",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-106",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-106`)
+    controlClick: "images/sounds/control-click.wav?v=navy-107",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-107",
+    hit: "images/sounds/hit.mp3?v=navy-107",
+    hit2: "images/sounds/hit-2.mp3?v=navy-107",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-107",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-107`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -54,7 +54,8 @@
   const unitTypeByCode = new Map(window.NAVAL_UNIT_TYPES.map((type) => [type.code, type]));
   const ATTACK_CODES = new Set(window.NAVAL_UNIT_TYPES.filter((type) => type.gun).map((type) => type.code));
   const TORPEDO_CODES = new Set(window.NAVAL_UNIT_TYPES.filter((type) => type.torpedo).map((type) => type.code));
-  const TURN_LIMITS = { submarine: 60, escort: 60, cruiser: 45, capital: 35, aviation: 35, coastal: 35, support: 35 };
+  const ARRIVAL_TURN_LIMITS = { submarine: 60, escort: 60, cruiser: 45, capital: 35, aviation: 35, coastal: 35, support: 35 };
+  const TRAVEL_TURN_ANGLES = { DD: 180, CL: 120, CA: 120, CB: 120, BB: 90 };
   const WRECK_TURNS = { Subs: 0, Light: 1, Med: 2, Heavy: 3 };
   const unitTemplates = new Map([
     ...window.NAVAL_UNIT_TYPES.map(({ code, label, group }) => [code, { code, label, group }]),
@@ -71,12 +72,14 @@
 
   function createUnitState(ship, id, team) {
     const stats = unitTypeByCode.get(ship.code);
+    const arrivalTurnLimit = ARRIVAL_TURN_LIMITS[stats.group];
     return skillRules.initialize({
       ...ship,
       id,
       team,
       heading: ship.heading ?? 0,
-      turnLimit: TURN_LIMITS[stats.group],
+      arrivalTurnLimit,
+      travelTurnAngle: TRAVEL_TURN_ANGLES[ship.code] ?? 2 * arrivalTurnLimit,
       moved: false,
       attacked: false,
       torpedoed: false,
@@ -1364,6 +1367,12 @@
     if (commit) ship.heading = angle;
   }
 
+  function waitForHullTurn(marker) {
+    const turns = marker.querySelector(".map-unit-icon").getAnimations()
+      .filter(animation => animation.transitionProperty === "transform");
+    return Promise.allSettled(turns.map(animation => animation.finished));
+  }
+
   function restoreCommittedFacing() {
     clearTorpedoPreview();
     if (arrivalHeading) {
@@ -1668,16 +1677,15 @@
       const from = cellCenter(current.column, current.row);
       const to = cellCenter(next.column, next.row);
       const heading = courseBearing(current, next);
-      const turn = Math.abs(turnAngle(ship.heading, heading));
       setShipHeading(ship, heading);
       current = next;
       if (!unitIsVisible(ship)) continue;
-      if (turn > 1) await wait(TURN_DURATION);
+      await waitForHullTurn(marker);
       const motion = marker.animate([
         { left: `${from.x}px`, top: `${from.y}px` },
         { left: `${to.x}px`, top: `${to.y}px` }
       ], {
-        duration: Math.max(300, Math.hypot(to.x - from.x, to.y - from.y) * 2.1),
+        duration: Math.max(150, Math.hypot(to.x - from.x, to.y - from.y) * 1.05),
         easing: "linear",
         fill: "forwards"
       });
@@ -2402,7 +2410,7 @@
     const options = new Map([[cellKey(cell.column, cell.row), heading]]);
     for (const key of calculateRadius(cell, ARRIVAL_HEADING_RADIUS)) {
       const bearing = courseBearing(cell, parseCellKey(key));
-      if (Math.abs(turnAngle(heading, bearing)) <= ship.turnLimit + 1e-6) options.set(key, bearing);
+      if (Math.abs(turnAngle(heading, bearing)) <= ship.arrivalTurnLimit + 1e-6) options.set(key, bearing);
     }
     return options;
   }
@@ -2946,9 +2954,7 @@
     }
     marker.focus({ preventScroll: true });
     setShipHeading(ship, heading, false);
-    const turns = marker.querySelector(".map-unit-icon").getAnimations()
-      .filter(animation => animation.transitionProperty === "transform");
-    await Promise.allSettled(turns.map(animation => animation.finished));
+    await waitForHullTurn(marker);
     completeMovement(ship, heading);
   }
 
