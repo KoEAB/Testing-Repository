@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-102",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-102",
-    hit: "images/sounds/hit.mp3?v=navy-102",
-    hit2: "images/sounds/hit-2.mp3?v=navy-102",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-102",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-102`)
+    controlClick: "images/sounds/control-click.wav?v=navy-103",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-103",
+    hit: "images/sounds/hit.mp3?v=navy-103",
+    hit2: "images/sounds/hit-2.mp3?v=navy-103",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-103",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-103`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -44,6 +44,9 @@
   const torpedoRules = window.NAVAL_TORPEDO_RULES;
   const torpedoGeometry = torpedoRules.createGeometry({ width: HEX_WIDTH, height: HEX_HEIGHT, step: COLUMN_STEP });
   const TORPEDO_STEP_MS = 720;
+  // Clear the ship's rotating icon, then space the parked markers across the launch side.
+  const TORPEDO_MARKER_CLEARANCE = 72;
+  const TORPEDO_MARKER_SPACING = 13;
   const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires } = window.NAVAL_COMBAT_RULES;
   const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
@@ -2080,8 +2083,9 @@
   function positionTorpedo(torpedo) {
     const marker = torpedoElements.get(torpedo.id);
     const point = torpedoGeometry.interpolate(torpedo.origin, torpedo.endpoint, torpedo.progress);
-    marker.style.left = `${point.x}px`;
-    marker.style.top = `${point.y}px`;
+    const display = torpedo.progress === 0 ? torpedo.launchMarker : point;
+    marker.style.left = `${display.x}px`;
+    marker.style.top = `${display.y}px`;
     marker.dataset.progress = String(torpedo.progress);
     marker.hidden = !torpedoIsVisible(torpedo, point);
   }
@@ -2173,10 +2177,16 @@
     }
     shipType.torpedoed = true;
     shipType.torpedoReloadRemaining = shipType.torpedoReloadDuration;
-    for (const endpoint of spread.endpoints) {
+    const forward = { x: Math.cos(bearing * Math.PI / 180), y: Math.sin(bearing * Math.PI / 180) };
+    for (const [index, endpoint] of spread.endpoints.entries()) {
+      const offset = (index - (spread.endpoints.length - 1) / 2) * TORPEDO_MARKER_SPACING;
+      const launchMarker = {
+        x: spread.origin.x + forward.x * TORPEDO_MARKER_CLEARANCE - forward.y * offset,
+        y: spread.origin.y + forward.y * TORPEDO_MARKER_CLEARANCE + forward.x * offset
+      };
       const direction = Math.atan2(endpoint.y - spread.origin.y, endpoint.x - spread.origin.x) * 180 / Math.PI;
       const torpedo = {
-        id: ++torpedoSequence, owner: shipType, team: shipType.team, origin: { ...spread.origin }, endpoint,
+        id: ++torpedoSequence, owner: shipType, team: shipType.team, origin: { ...spread.origin }, endpoint, launchMarker,
         bearing: direction, alphaDamage: shipType.torpedoAlphaDamage,
         travelN: shipType.torpedoTravelN, concealmentRange: shipType.torpedoConcealmentRange,
         steps: 0, progress: 0, attemptedTargets: new Set()
@@ -2219,16 +2229,19 @@
       });
       marker.hidden = !torpedoIsVisible(torpedo, from);
       const time = TORPEDO_STEP_MS * (impact?.time ?? 1);
-      const wake = createEffect("torpedo-foam", from);
+      // The initial offset is decorative. Visibility and collisions follow the actual path.
+      const displayFrom = torpedo.progress === 0 ? torpedo.launchMarker : from;
+      const displayBearing = Math.atan2(to.y - displayFrom.y, to.x - displayFrom.x) * 180 / Math.PI;
+      const wake = createEffect("torpedo-foam", displayFrom);
       wake.hidden = marker.hidden;
-      wake.style.width = `${Math.hypot(to.x - from.x, to.y - from.y)}px`;
-      wake.style.transform = `translateY(-50%) rotate(${torpedo.bearing}deg)`;
+      wake.style.width = `${Math.hypot(to.x - displayFrom.x, to.y - displayFrom.y)}px`;
+      wake.style.transform = `translateY(-50%) rotate(${displayBearing}deg)`;
       const foam = wake.animate([
         { clipPath: "inset(0 100% 0 0)", opacity: 0.9 },
         { clipPath: "inset(0 0 0 0)", opacity: 0.45 }
       ], { duration: Math.max(1, time), fill: "forwards" });
       const movement = marker.animate([
-        { left: `${from.x}px`, top: `${from.y}px` },
+        { left: `${displayFrom.x}px`, top: `${displayFrom.y}px` },
         { left: `${to.x}px`, top: `${to.y}px` }
       ], { duration: Math.max(1, time), easing: "linear", fill: "forwards" });
       // Keep the foam's advancing end synchronized with the triangle's bottom tip.
@@ -2241,11 +2254,12 @@
           const point = torpedoGeometry.interpolate(from, to, fraction);
           marker.hidden = !torpedoIsVisible(torpedo, point);
           // Show only the recent foam behind a detected contact, never a trail back to its hidden launch point.
+          const display = torpedoGeometry.interpolate(displayFrom, to, fraction);
           wake.hidden = marker.hidden;
-          wake.style.left = `${point.x}px`;
-          wake.style.top = `${point.y}px`;
+          wake.style.left = `${display.x}px`;
+          wake.style.top = `${display.y}px`;
           wake.style.width = "28px";
-          wake.style.transform = `translateY(-50%) rotate(${torpedo.bearing + 180}deg)`;
+          wake.style.transform = `translateY(-50%) rotate(${displayBearing + 180}deg)`;
           if (fraction < 1) visibilityFrame = requestAnimationFrame(updateTravelVisibility);
         };
         visibilityFrame = requestAnimationFrame(updateTravelVisibility);
