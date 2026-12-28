@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-104",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-104",
-    hit: "images/sounds/hit.mp3?v=navy-104",
-    hit2: "images/sounds/hit-2.mp3?v=navy-104",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-104",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-104`)
+    controlClick: "images/sounds/control-click.wav?v=navy-105",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-105",
+    hit: "images/sounds/hit.mp3?v=navy-105",
+    hit2: "images/sounds/hit-2.mp3?v=navy-105",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-105",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-105`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -36,6 +36,7 @@
   const MAX_PAN_MARGIN = 120;
   const AMMO_CONFIRM_MS = 650;
   const MOVE_RANGE = 5;
+  const ARRIVAL_HEADING_RADIUS = 3;
   const ATTACK_RANGE = 7;
   const TORPEDO_RANGE = 4;
   const TURN_DURATION = 300;
@@ -246,6 +247,7 @@
   let selectedUnit = null;
   let inspectedEnemy = null;
   let reachableState = null;
+  let arrivalHeading = null;
   let attackCells = new Set();
   let mode = null;
   let isAnimating = false;
@@ -518,7 +520,9 @@
       if (event.pointerType !== "touch") previewMovementFacing(cellKey(shipType.column, shipType.row));
     });
     marker.addEventListener("pointerleave", (event) => {
-      if (event.pointerType !== "touch") clearTorpedoPreview();
+      if (event.pointerType === "touch") return;
+      if (arrivalHeading) restoreCommittedFacing();
+      else clearTorpedoPreview();
     });
     unitElements.set(shipType.id, marker);
     map.appendChild(marker);
@@ -981,7 +985,7 @@
     updateTurretIndicators();
     clearTorpedoPreview();
     highlightedTiles.forEach((tile) => {
-      tile.classList.remove("is-reachable", "is-unit-selected", "is-route", "is-attackable", "is-torpedoable", "is-placement");
+      tile.classList.remove("is-reachable", "is-unit-selected", "is-route", "is-attackable", "is-torpedoable", "is-placement", "is-facing-option");
       delete tile.dataset.distance;
       tile.tabIndex = -1;
     });
@@ -1364,12 +1368,21 @@
 
   function restoreCommittedFacing() {
     clearTorpedoPreview();
+    if (arrivalHeading) {
+      setShipHeading(arrivalHeading.ship, arrivalHeading.ship.heading, false);
+      return;
+    }
     if (!selectedUnit || isAnimating) return;
     setShipHeading(selectedUnit, selectedUnit.heading, false);
     updateTurretIndicators();
   }
 
   function previewMovementFacing(key) {
+    if (arrivalHeading) {
+      const heading = arrivalHeading.options.get(key);
+      if (heading !== undefined) setShipHeading(arrivalHeading.ship, heading, false);
+      return;
+    }
     if (!selectedUnit || isAnimating) return;
     if (mode === "torpedo") previewTorpedoSpread(key);
     else if (gunRangeOpen()) updateTurretIndicators(attackCells.has(key) ? key : null);
@@ -1409,6 +1422,10 @@
     event.stopPropagation();
     if (terrainMode) return;
     if (setupMode) return;
+    if (arrivalHeading) {
+      handleTileClick(cellKey(shipType.column, shipType.row));
+      return;
+    }
     if (isAnimating) return;
     if (!unitIsVisible(shipType)) return;
     if (shipType.health <= 0) {
@@ -2254,11 +2271,16 @@
   }
 
   function handleTileClick(key) {
-    if (isAnimating) return;
     if (ignoreNextTileClick) {
       ignoreNextTileClick = false;
       return;
     }
+    if (arrivalHeading) {
+      const heading = arrivalHeading.options.get(key);
+      if (heading !== undefined) arrivalHeading.resolve(heading);
+      return;
+    }
+    if (isAnimating) return;
     if (terrainMode) return;
     if (setupMode) {
       if (placementOrder) placeUnit(key);
@@ -2734,7 +2756,7 @@
       gesture.kind = "hold";
       if (!map.contains(target)) return;
       const key = target.dataset.cell;
-      if (!terrainMode && key && (gunRangeOpen() || mode === "torpedo")) {
+      if (!terrainMode && key && (arrivalHeading || gunRangeOpen() || mode === "torpedo")) {
         gesture.kind = "preview";
         previewMovementFacing(key);
       } else if (!terrainMode && key && (mode !== "move" || !reachableState?.has(key))) {
@@ -2879,47 +2901,59 @@
     return `${String(degrees).padStart(3, "0")}°`;
   }
 
-  const headingDialog = document.createElement("dialog");
-  headingDialog.className = "combat-confirmation arrival-heading";
-  headingDialog.setAttribute("aria-labelledby", "arrival-heading-title");
-  headingDialog.innerHTML = `
-    <form method="dialog">
-      <h2 id="arrival-heading-title">Set arrival heading</h2>
-      <p id="arrival-heading-limit"></p>
-      <label for="arrival-heading-offset">Heading <output id="arrival-heading-value"></output></label>
-      <input id="arrival-heading-offset" type="range" min="0" max="0" step="1" />
-      <div class="combat-confirmation-actions"><button type="submit" value="confirm">Confirm heading</button></div>
-    </form>
-  `;
-  document.body.appendChild(headingDialog);
-  headingDialog.addEventListener("cancel", event => event.preventDefault());
-
   async function confirmArrivalHeading(ship, course) {
-    const slider = headingDialog.querySelector("input");
-    const output = headingDialog.querySelector("output");
-    const limit = Math.floor(course.remaining + 1e-6);
-    slider.min = -limit;
-    slider.max = limit;
-    slider.value = 0;
-    slider.disabled = limit === 0;
-    headingDialog.querySelector("#arrival-heading-limit").textContent = limit
-      ? `Up to ${limit}° to port or starboard. Keep the slider centered to stay on course.`
-      : "The route used your turning allowance. Confirm to keep the arrival heading.";
-    const preview = () => {
-      const heading = course.heading + Number(slider.value);
-      output.value = compassHeading(heading);
-      slider.setAttribute("aria-valuetext", output.value);
-      setShipHeading(ship, heading, false);
-    };
-    preview();
-    slider.addEventListener("input", preview);
-    await new Promise(resolve => {
-      headingDialog.addEventListener("close", resolve, { once: true });
-      headingDialog.showModal();
+    clearTacticalHighlights();
+    const origin = cellKey(ship.column, ship.row);
+    const options = new Map([[origin, course.heading]]);
+    for (const key of calculateRadius(ship, ARRIVAL_HEADING_RADIUS)) {
+      const heading = bearingBetween(ship, parseCellKey(key));
+      if (Math.abs(turnAngle(course.heading, heading)) <= course.remaining + 1e-6) options.set(key, heading);
+    }
+
+    const labels = new Map();
+    for (const [key, heading] of options) {
+      const tile = tileElements.get(key);
+      labels.set(tile, { label: tile.getAttribute("aria-label"), disabled: tile.hasAttribute("aria-disabled") });
+      tile.removeAttribute("aria-disabled");
+      const cell = parseCellKey(key);
+      tile.setAttribute("aria-label", key === origin ? `Keep heading ${compassHeading(heading)}` :
+        `Face ${coordinateLabel(cell.column, cell.row)}, heading ${compassHeading(heading)}`);
+      highlightTile(key, "is-facing-option", { focusable: true });
+    }
+
+    detailPanel.hidden = true;
+    refreshSkillButton();
+    tacticalBoard.classList.add("is-choosing-heading");
+    unitReadout.textContent = options.size > 1
+      ? "Choose a highlighted hex to face it, or select your ship to keep course."
+      : "Select your ship to keep the arrival heading.";
+    const marker = unitElements.get(ship.id);
+    const heading = await new Promise(resolve => {
+      arrivalHeading = { ship, options, resolve };
+      tileElements.get(origin).focus({ preventScroll: true });
     });
-    slider.removeEventListener("input", preview);
-    completeMovement(ship, course.heading + Number(slider.value));
+
+    arrivalHeading = null;
+    tacticalBoard.classList.remove("is-choosing-heading");
+    clearTacticalHighlights();
+    for (const [tile, { label, disabled }] of labels) {
+      tile.setAttribute("aria-label", label);
+      if (disabled) tile.setAttribute("aria-disabled", "true");
+    }
+    marker.focus({ preventScroll: true });
+    setShipHeading(ship, heading, false);
+    const turns = marker.querySelector(".map-unit-icon").getAnimations()
+      .filter(animation => animation.transitionProperty === "transform");
+    await Promise.allSettled(turns.map(animation => animation.finished));
+    completeMovement(ship, heading);
   }
+
+  map.addEventListener("focusin", event => {
+    if (arrivalHeading && event.target.dataset.cell) previewMovementFacing(event.target.dataset.cell);
+  });
+  map.addEventListener("focusout", event => {
+    if (arrivalHeading && event.target.classList.contains("is-facing-option")) restoreCommittedFacing();
+  });
 
   const confirmationDialog = document.createElement("dialog");
   confirmationDialog.className = "combat-confirmation";
@@ -2968,7 +3002,7 @@
   heButton.addEventListener("click", () => loadAmmunition("HE"));
   consumableButtons.forEach((button) => button.addEventListener("click", () => activateConsumable(button.dataset.consumable)));
   window.addEventListener("keydown", (event) => {
-    if (battleResult || event.repeat || confirmationDialog.open || headingDialog.open) return;
+    if (battleResult || event.repeat || confirmationDialog.open || arrivalHeading) return;
     const key = event.key.toLowerCase();
     const shortcutAllowed = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       !event.target.closest("input, select, textarea, [contenteditable]");
