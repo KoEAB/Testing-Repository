@@ -70,17 +70,22 @@ test("New Orleans has all twelve diagram destinations and follows their curved r
     ["19,24", "19,19"], ["18,25", "18,19"], ["17,24", "17,19"]
   ];
   assert.deepEqual([...courses.keys()].sort(), pairs.flat().sort());
-  assert.deepEqual(courses.get("17,24").path, ["19,22", "20,23", "20,24", "19,24", "18,25", "17,24"]);
+  assert.deepEqual(courses.get("17,23").path, ["19,22", "18,23", "17,23"]);
+  assert.deepEqual(courses.get("19,24").path, ["19,22", "19,23", "19,24"]);
+  assert.deepEqual(courses.get("18,25").path, ["19,22", "19,23", "19,24", "18,25"]);
+  assert.deepEqual(courses.get("17,24").path, ["19,22", "19,23", "18,24", "17,24"]);
   assert.deepEqual(courses.get("18,23").path, ["19,22", "18,23"]);
   assert.equal(courses.get("18,23").heading, 180);
+  const origin = geometry.center(ship);
   for (const [below, above] of pairs) {
     const right = courses.get(below);
     const left = courses.get(above);
     assert.ok(Math.abs(right.heading + left.heading) < 1e-8);
     assert.ok(Math.abs(right.distance - left.distance) < 1e-8);
     for (const [index, point] of right.curve.entries()) {
+      assert.ok(point.x - origin.x < 112);
       assert.ok(Math.abs(point.x - left.curve[index].x) < 1e-8);
-      assert.ok(Math.abs(point.y + left.curve[index].y - 2 * geometry.center(ship).y) < 1e-8);
+      assert.ok(Math.abs(point.y + left.curve[index].y - 2 * origin.y) < 1e-8);
       if (!index) continue;
       const previous = right.curve[index - 1];
       assert.ok(point.distance > previous.distance);

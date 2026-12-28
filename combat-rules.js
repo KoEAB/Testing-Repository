@@ -99,14 +99,15 @@
     return courses;
   }
 
-  // Axial waypoints from the New Orleans diagram, starting on its starboard side.
+  // Keep the turn near the starting hex, then continue outward to the destination.
+  // These are starboard waypoints in the New Orleans diagram.
   const FULL_RUDDER_ROUTES = [
-    [[0, 1]],                                              // 4
-    [[1, 0], [1, 1], [0, 2]],                             // 3 → 12 → 13
-    [[1, 0], [1, 1], [0, 2], [-1, 2]],                   // 3 → 12 → 13 → 14
-    [[1, 0], [2, 0], [2, 1], [1, 2]],                    // 3 → 11 → 26 → 27
-    [[1, 0], [2, 0], [2, 1], [1, 2], [0, 3]],            // 3 → 11 → 26 → 27 → 28
-    [[1, 0], [2, 0], [2, 1], [1, 2], [0, 3], [-1, 3]]   // 3 → 11 → 26 → 27 → 28 → 29
+    [[0, 1]],                            // 4
+    [[1, 0], [1, 1], [0, 2]],            // 3 → 12 → 13
+    [[1, 0], [0, 1], [-1, 2]],           // 3 → 4 → 14
+    [[1, 0], [1, 1], [1, 2]],            // 3 → 12 → 27
+    [[1, 0], [1, 1], [0, 3]],            // 3 → 12 → 28
+    [[1, 0], [1, 1], [0, 2], [-1, 3]]    // 3 → 12 → 13 → 29
   ];
 
   function planFullRudderCourses(ship, { center, cellAt, isClear }) {

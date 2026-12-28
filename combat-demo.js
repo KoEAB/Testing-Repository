@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-109",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-109",
-    hit: "images/sounds/hit.mp3?v=navy-109",
-    hit2: "images/sounds/hit-2.mp3?v=navy-109",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-109",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-109`)
+    controlClick: "images/sounds/control-click.wav?v=navy-110",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-110",
+    hit: "images/sounds/hit.mp3?v=navy-110",
+    hit2: "images/sounds/hit-2.mp3?v=navy-110",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-110",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-110`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
