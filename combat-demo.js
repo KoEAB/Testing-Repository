@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-100",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-100",
-    hit: "images/sounds/hit.mp3?v=navy-100",
-    hit2: "images/sounds/hit-2.mp3?v=navy-100",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-100",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-100`)
+    controlClick: "images/sounds/control-click.wav?v=navy-101",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-101",
+    hit: "images/sounds/hit.mp3?v=navy-101",
+    hit2: "images/sounds/hit-2.mp3?v=navy-101",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-101",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-101`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -99,6 +99,7 @@
       gunRange: ship.gunRange || ATTACK_RANGE,
       gunAttacksPerTurn: ship.gunAttacksPerTurn || 1,
       gunAttacksRemaining: ship.gunAttacksPerTurn || 1,
+      returnFireSalvos: 0,
       torpedoRange: ship.torpedoRange || TORPEDO_RANGE,
       torpedoReloadDuration: ship.torpedoReloadDuration || 0,
       torpedoReloadRemaining: 0,
@@ -1846,7 +1847,7 @@
     }));
   }
 
-  async function animateVolley(shipType, targetKey, firingGroups, preparedSalvo = null) {
+  async function animateVolley(shipType, targetKey, firingGroups, preparedSalvo = null, pendingImpacts = null) {
     if (targetIsFriendly(targetKey, shipType)) return;
     const origin = cellCenter(shipType.column, shipType.row);
     const target = parseCellKey(targetKey);
@@ -1916,7 +1917,8 @@
       { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.35 },
       { opacity: 0, transform: "translate(-50%, -50%) scale(1.65)" }
     ], { duration: 550 * tempo, easing: "ease-out", fill: "forwards" });
-    if (navalTarget && hit && navalTarget.health > 0) {
+    const applyImpact = () => {
+      if (!navalTarget || !hit || navalTarget.health <= 0) return;
       salvo.damageDealt = applyDamage(navalTarget, salvo.totalDamage, shipType);
       const newFires = startSalvoFires(shipType, navalTarget, salvo, battleFlow);
       for (const fire of newFires) {
@@ -1924,10 +1926,17 @@
       }
       if (newFires.length) refreshUnitDisplay(navalTarget);
       if (unitIsVisible(navalTarget)) showDamagePopup(destination, salvo.damageDealt);
-    }
+    };
+    const recordResult = () => recordEvent(`${shipType.label} salvo result: ${summarizeSalvo(salvo)}.`, [], [shipType.team]);
+    if (!pendingImpacts) applyImpact();
     await impactAnimation.finished;
     impact.remove();
-    recordEvent(`${shipType.label} salvo result: ${summarizeSalvo(salvo)}.`, [], [shipType.team]);
+    if (pendingImpacts) {
+      pendingImpacts.push(() => {
+        applyImpact();
+        recordResult();
+      });
+    } else recordResult();
     return salvo;
   }
 
@@ -1935,6 +1944,77 @@
     ship.gunAttacksRemaining -= 1;
     ship.attacked = ship.gunAttacksRemaining <= 0;
     refreshUnitDisplay(ship);
+  }
+
+  function isDestroyerDuel(attacker, target) {
+    return attacker.code === "DD" && target?.code === "DD" && attacker.team !== target.team;
+  }
+
+  function reactionTurrets(defender, attacker) {
+    const key = cellKey(attacker.column, attacker.row);
+    if (defender.health <= 0 || defender.team === attacker.team || !ATTACK_CODES.has(defender.code) ||
+        defender.gunReloadPending || !visibleToTeam(attacker, defender.team) ||
+        hexDistance(defender, attacker) > defender.gunRange || lineOfFireBlocked(defender, key)) return [];
+    return turretGroupsForHeading(defender, key, defender.heading).filter(group => group.ready);
+  }
+
+  function setFiringSide(ship, target) {
+    const angle = bearingBetween(ship, target) - ship.heading;
+    ship.angleWhenFiring = ((angle % 360) + 540) % 360 - 180;
+    ship.broadsideWhenFiring = ship.angleWhenFiring >= 0 ? "right" : "left";
+  }
+
+  function fireReactionSalvo(defender, attacker, groups, pendingImpacts = null) {
+    setFiringSide(defender, attacker);
+    if (isDestroyerDuel(attacker, defender)) {
+      defender.returnFireSalvos += 1;
+      recordEvent(`${defender.label} returned fire at ${attacker.label}.`, [defender, attacker]);
+    } else {
+      recordEvent(`${defender.label} fired a free reaction salvo at ${attacker.label}.`, [defender, attacker]);
+    }
+    return animateVolley(defender, cellKey(attacker.column, attacker.row), groups, null, pendingImpacts);
+  }
+
+  async function exchangeDestroyerSalvo(attacker, defender, targetKey, firingGroups) {
+    const groups = reactionTurrets(defender, attacker);
+    if (!groups.length) return animateVolley(attacker, targetKey, firingGroups);
+
+    // Commit both shots while both ships are afloat. Neither impact can cancel the other.
+    const pendingImpacts = [];
+    const [salvo] = await Promise.all([
+      animateVolley(attacker, targetKey, firingGroups, null, pendingImpacts),
+      fireReactionSalvo(defender, attacker, groups, pendingImpacts)
+    ]);
+    pendingImpacts.forEach(applyImpact => applyImpact());
+    return salvo;
+  }
+
+  async function fireSalvoSequence(ship, initialTarget, targetKey, useRemaining, firingGroups, onSalvo) {
+    setFiringSide(ship, parseCellKey(targetKey));
+    const destroyerDuel = isDestroyerDuel(ship, initialTarget);
+    const salvoCount = useRemaining ? ship.gunAttacksRemaining : 1;
+    const volleys = [];
+    const targetHealthAtStart = initialTarget?.health ?? 0;
+    let projectedDamage = 0;
+    for (let index = 0; index < salvoCount; index += 1) {
+      // Shell results are determined at launch. Stop before another salvo if the ones
+      // already launched will sink the target, even while their animations are in flight.
+      if (ship.health <= 0 || (initialTarget && (initialTarget.health <= 0 ||
+          (useRemaining && !destroyerDuel && projectedDamage >= targetHealthAtStart)))) break;
+      const preparedSalvo = useRemaining && !destroyerDuel
+        ? resolveSalvo(ship, initialTarget, firingGroups.reduce((sum, group) => sum + group.shells, 0))
+        : null;
+      if (preparedSalvo) projectedDamage += preparedSalvo.totalDamage;
+      spendSalvo(ship);
+      onSalvo?.(index + 1, salvoCount);
+      if (destroyerDuel) {
+        volleys.push(await exchangeDestroyerSalvo(ship, initialTarget, targetKey, firingGroups));
+      } else {
+        volleys.push(animateVolley(ship, targetKey, firingGroups, preparedSalvo));
+        if (useRemaining && index + 1 < salvoCount && projectedDamage < targetHealthAtStart) await wait(180);
+      }
+    }
+    return Promise.all(volleys);
   }
 
   async function fireVolley(targetKey, useRemaining = false, firingGroups) {
@@ -1946,49 +2026,29 @@
     mode = null;
     const shipType = selectedUnit;
     refreshSkillButton();
-    const target = parseCellKey(targetKey);
-    const from = cellCenter(shipType.column, shipType.row);
-    const to = cellCenter(target.column, target.row);
-    const targetBearing = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-    const angleDifference = targetBearing - shipType.heading;
-    const relativeAngle = ((angleDifference % 360) + 540) % 360 - 180;
-    shipType.angleWhenFiring = relativeAngle;
-    shipType.broadsideWhenFiring = relativeAngle >= 0 ? "right" : "left";
     clearTacticalHighlights();
     markSelectedOrigin(shipType);
     await wait(TURN_DURATION);
-    const salvoCount = useRemaining ? shipType.gunAttacksRemaining : 1;
-    const volleys = [];
-    const targetHealthAtStart = initialTarget?.health ?? 0;
-    let projectedDamage = 0;
-    for (let index = 0; index < salvoCount; index += 1) {
-      // Shell results are determined at launch. Stop before another salvo if the ones
-      // already launched will sink the target, even while their animations are in flight.
-      if (useRemaining && (initialTarget.health <= 0 || projectedDamage >= targetHealthAtStart)) break;
-      const preparedSalvo = useRemaining
-        ? resolveSalvo(shipType, initialTarget, firingGroups.reduce((sum, group) => sum + group.shells, 0))
-        : null;
-      if (preparedSalvo) projectedDamage += preparedSalvo.totalDamage;
-      spendSalvo(shipType);
-      updateDetailPanel(shipType, useRemaining ? `Firing salvo ${index + 1} of ${salvoCount}` : "Firing volley");
-      unitReadout.textContent = `${shipType.code} · Salvo ${index + 1} of ${salvoCount}`;
-      volleys.push(animateVolley(shipType, targetKey, firingGroups, preparedSalvo));
-      if (useRemaining && index + 1 < salvoCount && projectedDamage < targetHealthAtStart) await wait(180);
-    }
-    const completedSalvos = await Promise.all(volleys);
+    const completedSalvos = await fireSalvoSequence(shipType, initialTarget, targetKey, useRemaining, firingGroups, (index, total) => {
+      updateDetailPanel(shipType, useRemaining ? `Firing salvo ${index} of ${total}` : "Firing volley");
+      unitReadout.textContent = `${shipType.code} · Salvo ${index} of ${total}`;
+    });
     const totalDamage = completedSalvos.reduce((sum, salvo) => sum + salvo.damageDealt, 0);
-    if (initialTarget && totalDamage > 0) {
-      if (initialTarget.health <= 0) playEffect(SOUND_PATHS.enemyDestroyed);
-      else {
-        const extensiveApDamage = completedSalvos.some((salvo) => salvo.shellType === "AP") &&
-          totalDamage >= Math.max(60, initialTarget.maxHealth * 0.18);
-        playEffect(extensiveApDamage ? SOUND_PATHS.hit2 : SOUND_PATHS.hit);
-      }
+    if (shipType.health <= 0 || initialTarget?.health === 0) playEffect(SOUND_PATHS.enemyDestroyed);
+    else if (initialTarget && totalDamage > 0) {
+      const extensiveApDamage = completedSalvos.some((salvo) => salvo.shellType === "AP") &&
+        totalDamage >= Math.max(60, initialTarget.maxHealth * 0.18);
+      playEffect(extensiveApDamage ? SOUND_PATHS.hit2 : SOUND_PATHS.hit);
     }
     renderDeveloperLists();
     isAnimating = false;
     firingRemainingSalvos = false;
     if (finishPlayerBattle()) return;
+    if (shipType.health <= 0) {
+      deselectUnit();
+      showSunkDetails(shipType);
+      return;
+    }
     if (shipType.gunAttacksRemaining > 0) showAttackArea(shipType);
     else if (!shipType.moved) showMovementArea(shipType);
     else markSelectedOrigin(shipType);
@@ -2037,26 +2097,15 @@
     if (index >= 0) torpedoes.splice(index, 1);
   }
 
-  async function resolveLaunchReactions(ship, spread) {
-    if (!shipIsDetected(ship)) return;
-    const key = cellKey(ship.column, ship.row);
-    const reactions = shipTypes.filter((enemy) =>
-      enemy.health > 0 && enemy.team !== ship.team && ATTACK_CODES.has(enemy.code) && !enemy.gunReloadPending &&
-      torpedoRules.inLaunchSector(cellCenter(enemy.column, enemy.row), spread) &&
-      hexDistance(enemy, ship) <= enemy.gunRange && !lineOfFireBlocked(enemy, key)
-    ).map((enemy) => ({ enemy, groups: turretGroupsForHeading(enemy, key, enemy.heading).filter((group) => group.ready) }))
+  function launchReactions(ship, spread) {
+    return shipTypes.filter(defender => torpedoRules.inLaunchSector(cellCenter(defender.column, defender.row), spread))
+      .map(defender => ({ defender, groups: reactionTurrets(defender, ship) }))
       .filter(({ groups }) => groups.length);
+  }
+
+  async function resolveLaunchReactions(ship, reactions) {
     if (!reactions.length) return;
-    if (ship === selectedUnit) updateDetailPanel(ship, "Receiving reaction fire before launch");
-    const results = await Promise.all(reactions.map(({ enemy, groups }) => {
-      const to = spread.origin, from = cellCenter(enemy.column, enemy.row);
-      const bearing = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-      enemy.angleWhenFiring = ((bearing - enemy.heading + 540) % 360) - 180;
-      enemy.broadsideWhenFiring = enemy.angleWhenFiring >= 0 ? "right" : "left";
-      recordEvent(`${enemy.label} fired a free reaction salvo at ${ship.label}.`, [enemy, ship]);
-      // Reaction salvos use loaded ammunition and existing turret arcs, but never spend normal salvos.
-      return animateVolley(enemy, key, groups);
-    }));
+    const results = await Promise.all(reactions.map(({ defender, groups }) => fireReactionSalvo(defender, ship, groups)));
     if (ship.health <= 0) playEffect(SOUND_PATHS.enemyDestroyed);
     else {
       const damage = results.reduce((sum, salvo) => sum + (salvo.damageDealt || 0), 0);
@@ -2113,7 +2162,11 @@
       updateDetailPanel(shipType, "Preparing torpedo launch");
     }
     await wait(TURN_DURATION);
-    if (["DD", "DE"].includes(shipType.code)) await resolveLaunchReactions(shipType, spread);
+    const reactions = ["DD", "DE"].includes(shipType.code) ? launchReactions(shipType, spread) : [];
+    const returnFire = reactions.filter(({ defender }) => isDestroyerDuel(shipType, defender));
+    const preLaunchReactions = reactions.filter(({ defender }) => !isDestroyerDuel(shipType, defender));
+    if (preLaunchReactions.length && shipType === selectedUnit) updateDetailPanel(shipType, "Receiving reaction fire before launch");
+    await resolveLaunchReactions(shipType, preLaunchReactions);
     if (shipType.health <= 0) {
       recordEvent(`${shipType.label} was sunk before its torpedoes could launch.`, [shipType]);
       return;
@@ -2126,7 +2179,8 @@
         id: ++torpedoSequence, owner: shipType, team: shipType.team, origin: { ...spread.origin }, endpoint,
         bearing: direction, alphaDamage: shipType.torpedoAlphaDamage,
         travelN: shipType.torpedoTravelN, concealmentRange: shipType.torpedoConcealmentRange,
-        steps: 0, progress: 1 / shipType.torpedoRange, attemptedTargets: new Set()
+        steps: 0, progress: 1 / shipType.torpedoRange, attemptedTargets: new Set(),
+        launchedUnderDestroyerFire: returnFire.length > 0
       };
       torpedoes.push(torpedo);
       renderTorpedo(torpedo);
@@ -2134,6 +2188,7 @@
     refreshUnitDisplay(shipType);
     const target = parseCellKey(targetKey);
     recordEvent(`${shipType.label} launched ${shipType.torpedoCount} torpedoes toward ${coordinateLabel(target.column, target.row)}.`, [shipType]);
+    await resolveLaunchReactions(shipType, returnFire);
   }
 
   async function advanceTorpedoes(team) {
@@ -2451,12 +2506,9 @@
       const heading = setMarkerHeading(ship, order.face, { commit: true });
       const groups = turretGroupsForHeading(ship, key, heading).filter(group => group.ready);
       if (!groups.length) return false;
-      const angle = bearingBetween(ship, target) - heading;
-      ship.angleWhenFiring = ((angle % 360) + 540) % 360 - 180;
-      ship.broadsideWhenFiring = ship.angleWhenFiring >= 0 ? "right" : "left";
-      spendSalvo(ship);
-      const salvo = await animateVolley(ship, key, groups);
-      if (salvo.damageDealt) playEffect(target.health <= 0 ? SOUND_PATHS.enemyDestroyed : SOUND_PATHS.hit);
+      const salvos = await fireSalvoSequence(ship, target, key, true, groups);
+      if (ship.health <= 0 || target.health <= 0) playEffect(SOUND_PATHS.enemyDestroyed);
+      else if (salvos.some(salvo => salvo.damageDealt)) playEffect(SOUND_PATHS.hit);
     } else if (order.launch) {
       const key = cellKey(order.launch.column, order.launch.row);
       if (!torpedoesReady(ship) || !canTargetWithTorpedoes(ship, key)) return false;
@@ -2471,7 +2523,7 @@
   async function playRedPhase() {
     refreshPhaseUI();
     await wait(350);
-    while (!playerObjective.result(shipTypes)) {
+    while (!resolvedBattleWinner()) {
       const order = redCommander.choose(redObservation(), battleFlow.turn);
       if (!order) break;
       if (!await executeRedOrder(order)) {
@@ -2481,9 +2533,15 @@
     }
   }
 
+  function resolvedBattleWinner() {
+    const winner = playerObjective?.result(shipTypes);
+    if (!winner || winner === "draw") return winner;
+    // A destroyer can still sink the last enemy with torpedoes committed before it sank.
+    return torpedoes.some(torpedo => torpedo.team !== winner && torpedo.launchedUnderDestroyerFire) ? null : winner;
+  }
+
   function finishPlayerBattle() {
-    if (!playerObjective) return false;
-    battleResult = playerObjective.result(shipTypes);
+    battleResult = resolvedBattleWinner();
     if (!battleResult) return false;
     const result = battleResult === "draw" ? "Draw" : battleResult === "friendly" ? "Victory" : "Defeat";
     phaseName.textContent = result;
@@ -2523,7 +2581,7 @@
       await advanceTorpedoes(battleFlow.activeTeam);
       resolvePhaseEffects();
       if (finishPlayerBattle()) return;
-      let turnEnded = battleFlow.advance();
+      let turnEnded = beginNextPhase();
       recordEvent(`${battleFlow.phase === "green" ? "Green" : "Red"} phase began.`);
       if (concealmentDemo && battleFlow.phase === "red") {
         await playRedPhase();
@@ -2532,9 +2590,8 @@
         resolvePhaseEffects();
         if (finishPlayerBattle()) return;
         recordEvent("Red phase ended.");
-        turnEnded = battleFlow.advance();
+        turnEnded = beginNextPhase();
       }
-      if (turnEnded) restoreTurnActions();
       refreshPhaseUI();
       unitReadout.textContent = `Turn ${battleFlow.turn} · ${phaseName.textContent}`;
       if (turnEnded) recordEvent(`Turn ${battleFlow.turn} began · Green phase.`);
@@ -2543,6 +2600,21 @@
       nextTurnButton.disabled = Boolean(battleResult);
       refreshSkillButton();
     }
+  }
+
+  function beginNextPhase() {
+    const turnEnded = battleFlow.advance();
+    if (turnEnded) restoreTurnActions();
+    for (const ship of shipTypes) {
+      if (ship.team !== battleFlow.activeTeam || ship.health <= 0 || !ship.returnFireSalvos) continue;
+      const spent = ship.returnFireSalvos;
+      skillRules.syncSalvoAllowance(ship);
+      ship.gunAttacksSpentThisTurn += spent;
+      ship.returnFireSalvos = 0;
+      skillRules.syncSalvoAllowance(ship);
+      recordEvent(`${ship.label} spent ${spent} salvo${spent === 1 ? "" : "s"} on return fire.`, [], [ship.team]);
+    }
+    return turnEnded;
   }
 
   function restoreTurnActions() {
