@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-105",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-105",
-    hit: "images/sounds/hit.mp3?v=navy-105",
-    hit2: "images/sounds/hit-2.mp3?v=navy-105",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-105",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-105`)
+    controlClick: "images/sounds/control-click.wav?v=navy-106",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-106",
+    hit: "images/sounds/hit.mp3?v=navy-106",
+    hit2: "images/sounds/hit-2.mp3?v=navy-106",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-106",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-106`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -47,7 +47,7 @@
   // Clear the ship's rotating icon, then space the parked markers across the launch side.
   const TORPEDO_MARKER_CLEARANCE = 72;
   const TORPEDO_MARKER_SPACING = 13;
-  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, planCourses, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
+  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, courseBearing, planCourses, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
   const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
   const { MIN_AP_SHELL_VELOCITY, hexDistance } = combatRules;
@@ -890,7 +890,7 @@
       .filter(key => !landCells.has(key) && !occupied.has(key)).map(parseCellKey);
     const checked = new Map();
     return planCourses(ship, candidates, {
-      distance: hexDistance, bearing: bearingBetween,
+      distance: hexDistance, bearing: courseBearing,
       isClear(from, to) {
         const key = `${cellKey(from.column, from.row)}>${cellKey(to.column, to.row)}`;
         if (!checked.has(key)) checked.set(key, navigationLegClear(from, to, occupied));
@@ -900,23 +900,21 @@
   }
 
   function stationaryCourse(ship) {
-    return { cell: ship, path: [], heading: ship.heading, remaining: ship.turnLimit };
+    return { cell: ship, path: [], heading: ship.heading };
   }
 
   function unobstructedCourse(ship, course) {
     const occupied = occupiedCells(ship.id);
-    let cell = ship, heading = ship.heading, remaining = ship.turnLimit;
+    let cell = ship, heading = ship.heading;
     const path = [];
     for (const key of course.path) {
       const next = parseCellKey(key);
       if (!navigationLegClear(cell, next, occupied)) break;
-      const nextHeading = bearingBetween(cell, next);
-      remaining -= Math.abs(turnAngle(heading, nextHeading));
+      heading = courseBearing(cell, next);
       cell = next;
-      heading = nextHeading;
       path.push(key);
     }
-    return { cell, path, heading, remaining: Math.max(0, remaining) };
+    return { cell, path, heading };
   }
 
   function calculateRadius(shipType, radius) {
@@ -1399,7 +1397,7 @@
     const target = parseCellKey(key);
     const distance = hexDistance(selectedUnit, target);
     if (!distance || distance > selectedUnit.movementRange) return;
-    setShipHeading(selectedUnit, bearingBetween(selectedUnit, target));
+    setShipHeading(selectedUnit, courseBearing(selectedUnit, target));
     showMovementArea(selectedUnit);
     updateDetailPanel(selectedUnit, `Facing ${coordinateLabel(target.column, target.row)}`);
     recordEvent(`${selectedUnit.label} turned toward ${coordinateLabel(target.column, target.row)}.`, [selectedUnit]);
@@ -1669,7 +1667,7 @@
       const next = parseCellKey(key);
       const from = cellCenter(current.column, current.row);
       const to = cellCenter(next.column, next.row);
-      const heading = bearingBetween(current, next);
+      const heading = courseBearing(current, next);
       const turn = Math.abs(turnAngle(ship.heading, heading));
       setShipHeading(ship, heading);
       current = next;
@@ -2399,14 +2397,21 @@
     return damage * shells + ignitions * target.maxHealth * 0.045;
   }
 
+  function arrivalHeadingOptions(ship, course) {
+    const { cell, heading } = course;
+    const options = new Map([[cellKey(cell.column, cell.row), heading]]);
+    for (const key of calculateRadius(cell, ARRIVAL_HEADING_RADIUS)) {
+      const bearing = courseBearing(cell, parseCellKey(key));
+      if (Math.abs(turnAngle(heading, bearing)) <= ship.turnLimit + 1e-6) options.set(key, bearing);
+    }
+    return options;
+  }
+
   function availableManeuvers(ship, known) {
     const courses = calculateReachable(ship, known);
     const options = courses.size ? [...courses.values()] : [stationaryCourse(ship)];
-    return options.flatMap(({ cell, heading, remaining }) => {
-      const limit = Math.floor(remaining + 1e-6);
-      const offsets = new Set([-limit, -Math.floor(limit / 2), 0, Math.floor(limit / 2), limit]);
-      return [...offsets].map(offset => ({ column: cell.column, row: cell.row, heading: heading + offset }));
-    });
+    return options.flatMap(course => [...new Set(arrivalHeadingOptions(ship, course).values())]
+      .map(heading => ({ column: course.cell.column, row: course.cell.row, heading })));
   }
 
   function chooseSpread(ship, view) {
@@ -2470,12 +2475,15 @@
       const courses = calculateReachable(ship, [...view.fleet, ...view.contacts]);
       const staying = key === cellKey(ship.column, ship.row);
       const planned = staying && !courses.size ? stationaryCourse(ship) : courses.get(key);
-      if (ship.moved || !planned || !Number.isFinite(order.move.heading) ||
-          Math.abs(turnAngle(planned.heading, order.move.heading)) > planned.remaining + 1e-6) return false;
+      if (ship.moved || !planned || !Number.isFinite(order.move.heading)) return false;
+      const requested = order.move.heading;
+      const plannedHeadings = [...arrivalHeadingOptions(ship, planned).values()];
+      if (!plannedHeadings.some(angle => Math.abs(turnAngle(angle, requested)) < 1e-6)) return false;
       const course = unobstructedCourse(ship, planned);
       if (course.path.length) await moveShip(ship, course, false);
-      const offset = turnAngle(course.heading, order.move.heading);
-      const heading = course.heading + Math.max(-course.remaining, Math.min(course.remaining, offset));
+      const legalHeadings = [...arrivalHeadingOptions(ship, course).values()];
+      const heading = legalHeadings.reduce((best, angle) =>
+        Math.abs(turnAngle(angle, requested)) < Math.abs(turnAngle(best, requested)) ? angle : best);
       completeMovement(ship, heading);
     } else if (order.fire) {
       const key = cellKey(order.fire.column, order.fire.row);
@@ -2904,11 +2912,7 @@
   async function confirmArrivalHeading(ship, course) {
     clearTacticalHighlights();
     const origin = cellKey(ship.column, ship.row);
-    const options = new Map([[origin, course.heading]]);
-    for (const key of calculateRadius(ship, ARRIVAL_HEADING_RADIUS)) {
-      const heading = bearingBetween(ship, parseCellKey(key));
-      if (Math.abs(turnAngle(course.heading, heading)) <= course.remaining + 1e-6) options.set(key, heading);
-    }
+    const options = arrivalHeadingOptions(ship, course);
 
     const labels = new Map();
     for (const [key, heading] of options) {

@@ -56,6 +56,14 @@
     return ((to - from) % 360 + 540) % 360 - 180;
   }
 
+  function courseBearing(from, to) {
+    // Use regular hex proportions for bearings so an exact 60° course sits
+    // on the sector boundary even when the rendered map uses rounded pixels.
+    const x = to.column - from.column;
+    const y = to.row - from.row + ((to.column % 2) - (from.column % 2)) / 2;
+    return Math.atan2(y * 2 / Math.sqrt(3), x) * 180 / Math.PI;
+  }
+
   // Each leg spends both distance and the turn required to enter it. Keep
   // alternative arrival bearings so the next leg can use a gentler route.
   function planCourses(ship, candidates, { distance, bearing, isClear }) {
@@ -228,7 +236,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
-  const api = { createCombatRules, turnAngle, planCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
+  const api = { createCombatRules, turnAngle, courseBearing, planCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

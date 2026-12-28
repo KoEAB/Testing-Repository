@@ -1,13 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCombatRules, planCourses, torpedoBearingAllowed, turnAngle } = require("../combat-rules.js");
-const { createGeometry } = require("../torpedo-rules.js");
+const { createCombatRules, planCourses, torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
 const { hexDistance } = createCombatRules([]);
-const { center } = createGeometry();
-function bearing(from, to) {
-  const a = center(from), b = center(to);
-  return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
-}
+const bearing = courseBearing;
 
 test("a forward move fits the allowance but moving astern cannot rotate the hull", () => {
   const ship = { column: 8, row: 8, heading: 0, movementRange: 4, turnLimit: 35 };
@@ -20,7 +15,7 @@ test("a forward move fits the allowance but moving astern cannot rotate the hull
   assert.ok(Math.abs(courses.get("11,8").remaining - (35 - bearing(ship, { column: 11, row: 8 }))) < 1e-6);
 });
 
-test("a detour uses the sum of its turns and leaves only the unused heading allowance", () => {
+test("a detour uses the sum of its turns within the movement allowance", () => {
   const ship = { column: 8, row: 8, heading: 0, movementRange: 4, turnLimit: 35 };
   const waypoint = { column: 10, row: 8 };
   const finish = { column: 11, row: 8 };
@@ -32,9 +27,19 @@ test("a detour uses the sum of its turns and leaves only the unused heading allo
   const course = planCourses(ship, [waypoint, finish], options).get("11,8");
   assert.deepEqual(course.path, ["10,8", "11,8"]);
   assert.equal(course.distance, 3);
-  assert.ok(course.remaining > 4 && course.remaining < 5);
-  ship.turnLimit = 30;
+  assert.ok(Math.abs(course.remaining - 5) < 1e-6);
+  ship.turnLimit = 29;
   assert.equal(planCourses(ship, [waypoint, finish], options).has("11,8"), false);
+});
+
+test("a destroyer can move its full range along the exact 60° departure boundary", () => {
+  const ship = { column: 17, row: 24, heading: 0, movementRange: 6, turnLimit: 60 };
+  const destination = { column: 20, row: 20 };
+  const courses = planCourses(ship, [destination], { distance: hexDistance, bearing, isClear: () => true });
+  const course = courses.get("20,20");
+  assert.equal(course.distance, 6);
+  assert.ok(Math.abs(course.heading + 60) < 1e-6);
+  assert.ok(course.remaining < 1e-6);
 });
 
 test("torpedo arcs wrap at north and depend on the launch mount", () => {
