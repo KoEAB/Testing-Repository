@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCombatRules, planCourses, torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
+const { createCombatRules, planCourses, planFullRudderCourses, torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
+const { createGeometry } = require("../torpedo-rules.js");
 const { hexDistance } = createCombatRules([]);
 const bearing = courseBearing;
 
@@ -58,4 +59,50 @@ test("a 180° travel sector includes both beam courses and excludes courses aste
   assert.deepEqual([...courses.keys()], ["17,18", "17,30"]);
   assert.equal(courses.get("17,18").heading, -90);
   assert.equal(courses.get("17,30").heading, 90);
+});
+
+test("New Orleans has all twelve diagram destinations and follows their curved routes", () => {
+  const ship = { column: 18, row: 22, heading: 0 };
+  const geometry = createGeometry();
+  const courses = planFullRudderCourses(ship, { ...geometry, isClear: () => true });
+  const pairs = [
+    ["18,23", "18,21"], ["18,24", "18,20"], ["17,23", "17,20"],
+    ["19,24", "19,19"], ["18,25", "18,19"], ["17,24", "17,19"]
+  ];
+  assert.deepEqual([...courses.keys()].sort(), pairs.flat().sort());
+  assert.deepEqual(courses.get("17,24").path, ["19,22", "20,23", "20,24", "19,24", "18,25", "17,24"]);
+  assert.deepEqual(courses.get("18,23").path, ["19,22", "18,23"]);
+  assert.equal(courses.get("18,23").heading, 180);
+  for (const [below, above] of pairs) {
+    const right = courses.get(below);
+    const left = courses.get(above);
+    assert.ok(Math.abs(right.heading + left.heading) < 1e-8);
+    assert.ok(Math.abs(right.distance - left.distance) < 1e-8);
+    for (const [index, point] of right.curve.entries()) {
+      assert.ok(Math.abs(point.x - left.curve[index].x) < 1e-8);
+      assert.ok(Math.abs(point.y + left.curve[index].y - 2 * geometry.center(ship).y) < 1e-8);
+      if (!index) continue;
+      const previous = right.curve[index - 1];
+      assert.ok(point.distance > previous.distance);
+      assert.ok(Math.abs(point.heading - previous.heading) < 12);
+    }
+  }
+});
+
+test("a full-rudder turn rotates with the bow and rejects a blocked intermediate hex", () => {
+  const geometry = createGeometry();
+  const ship = { column: 18, row: 22, heading: 180 };
+  const options = { ...geometry, isClear: () => true };
+  const courses = planFullRudderCourses(ship, options);
+  const shortTurn = courses.get("18,21");
+  assert.deepEqual(shortTurn.path, ["17,21", "18,21"]);
+  assert.equal(shortTurn.curve[0].heading, 180);
+  assert.equal(shortTurn.heading, 360);
+  options.isClear = point => {
+    const { column, row } = geometry.cellAt(point);
+    return column !== 17 || row !== 21;
+  };
+  const blocked = planFullRudderCourses(ship, options);
+  assert.equal(blocked.has("18,21"), false);
+  assert.equal(blocked.has("18,23"), true);
 });

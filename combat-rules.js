@@ -99,6 +99,83 @@
     return courses;
   }
 
+  // Axial waypoints from the New Orleans diagram, starting on its starboard side.
+  const FULL_RUDDER_ROUTES = [
+    [[0, 1]],                                              // 4
+    [[1, 0], [1, 1], [0, 2]],                             // 3 → 12 → 13
+    [[1, 0], [1, 1], [0, 2], [-1, 2]],                   // 3 → 12 → 13 → 14
+    [[1, 0], [2, 0], [2, 1], [1, 2]],                    // 3 → 11 → 26 → 27
+    [[1, 0], [2, 0], [2, 1], [1, 2], [0, 3]],            // 3 → 11 → 26 → 27 → 28
+    [[1, 0], [2, 0], [2, 1], [1, 2], [0, 3], [-1, 3]]   // 3 → 11 → 26 → 27 → 28 → 29
+  ];
+
+  function planFullRudderCourses(ship, { center, cellAt, isClear }) {
+    const origin = center(ship);
+    const rotation = ((Math.round(ship.heading / 60) % 6) + 6) % 6;
+    const east = center({ column: ship.column + 2, row: ship.row });
+    const columnStep = (east.x - origin.x) / 2;
+    const startAngle = ship.heading * Math.PI / 180;
+    const departure = { x: Math.cos(startAngle), y: Math.sin(startAngle) };
+    const courses = new Map();
+    for (const side of [1, -1]) {
+      for (const route of FULL_RUDDER_ROUTES) {
+        const cells = route.map(([q, r]) => {
+          if (side < 0) r = -r - q;
+          for (let turn = 0; turn < rotation; turn++) [q, r] = [-r, q + r];
+          const column = ship.column + q;
+          const row = ship.row + r + Math.floor(column / 2) - Math.floor(ship.column / 2);
+          return { column, row };
+        });
+        const cell = cells.at(-1);
+        const points = [origin, ...cells.map(center)];
+        const curve = [{ ...origin, heading: ship.heading, distance: 0 }];
+        for (let i = 1; i < points.length; i++) {
+          const from = points[i - 1];
+          const to = points[i];
+          const tight = points.length === 2;
+          const start = i === 1 ? departure : unitVector(points[i - 2], to);
+          const finish = tight ? { x: -departure.x, y: -departure.y }
+            : unitVector(from, points[i + 1] ?? to);
+          const handle = tight ? columnStep * 1.05 : Math.hypot(to.x - from.x, to.y - from.y) / 3;
+          appendRudderSegment(curve, from, to, start, finish, handle);
+        }
+        if (!curve.every(isClear)) continue;
+        const key = `${cell.column},${cell.row}`;
+        const path = [...new Set(curve.slice(1).map(point => {
+          const crossed = cellAt(point);
+          return `${crossed.column},${crossed.row}`;
+        }))].filter(crossed => crossed !== `${ship.column},${ship.row}`);
+        const { heading, distance } = curve.at(-1);
+        courses.set(key, { cell, path, heading, distance, curve });
+      }
+    }
+    return courses;
+  }
+
+  function unitVector(from, to) {
+    const x = to.x - from.x;
+    const y = to.y - from.y;
+    const length = Math.hypot(x, y);
+    return { x: x / length, y: y / length };
+  }
+
+  function appendRudderSegment(curve, from, to, start, finish, handle) {
+    const first = { x: from.x + start.x * handle, y: from.y + start.y * handle };
+    const second = { x: to.x - finish.x * handle, y: to.y - finish.y * handle };
+    const steps = Math.ceil((2 * handle + Math.hypot(second.x - first.x, second.y - first.y)) / 6);
+    for (let step = 1; step <= steps; step++) {
+      const t = step / steps;
+      const s = 1 - t;
+      const x = s ** 3 * from.x + 3 * s ** 2 * t * first.x + 3 * s * t ** 2 * second.x + t ** 3 * to.x;
+      const y = s ** 3 * from.y + 3 * s ** 2 * t * first.y + 3 * s * t ** 2 * second.y + t ** 3 * to.y;
+      const dx = s ** 2 * (first.x - from.x) + 2 * s * t * (second.x - first.x) + t ** 2 * (to.x - second.x);
+      const dy = s ** 2 * (first.y - from.y) + 2 * s * t * (second.y - first.y) + t ** 2 * (to.y - second.y);
+      const previous = curve.at(-1);
+      const heading = previous.heading + turnAngle(previous.heading, Math.atan2(dy, dx) * 180 / Math.PI);
+      curve.push({ x, y, heading, distance: previous.distance + Math.hypot(x - previous.x, y - previous.y) });
+    }
+  }
+
   function torpedoBearingAllowed(code, heading, bearing) {
     const angle = Math.abs(turnAngle(heading, bearing));
     return code === "SS" || code === "SSV" ? angle <= 45 : angle >= 45 && angle <= 135;
@@ -236,7 +313,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
-  const api = { createCombatRules, turnAngle, courseBearing, planCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
+  const api = { createCombatRules, turnAngle, courseBearing, planCourses, planFullRudderCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);
