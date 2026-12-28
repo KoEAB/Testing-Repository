@@ -7,7 +7,7 @@ const key = (cell) => `${cell.column},${cell.row}`;
 function projectile(id = 1) {
   return { id, team: "friendly", origin: geometry.center({column:10,row:0}),
     endpoint: geometry.center({column:10,row:10}), bearing:90, alphaDamage:190,
-    steps:0, travelN:2, progress:0.1, attemptedTargets:new Set() };
+    steps:0, travelN:2, progress:0, attemptedTargets:new Set() };
 }
 function target(team = "enemy", row = 3) {
   return { id:team+row, team, column:10, row, heading:0, health:660 };
@@ -105,9 +105,10 @@ test("reaction fire follows all three preview hexes at a ring bend", () => {
   assert.equal(rules.inLaunchSector({x:30,y:50},spread),false);
 });
 
-test("N=2 advances from the adjacent hex to half range, then maximum range", () => {
+test("N=2 advances from the launch point to half range, then maximum range", () => {
   const torpedo=projectile();
   const [first]=geometry.planTravel([torpedo],[],ocean);
+  assert.deepEqual(first.from,torpedo.origin);
   assert.equal(first.nextProgress,0.5);
   assert.equal(first.stop,false);
   assert.deepEqual(geometry.cellAt(first.to),{column:10,row:5});

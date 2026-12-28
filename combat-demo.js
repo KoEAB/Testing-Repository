@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-101",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-101",
-    hit: "images/sounds/hit.mp3?v=navy-101",
-    hit2: "images/sounds/hit-2.mp3?v=navy-101",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-101",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-101`)
+    controlClick: "images/sounds/control-click.wav?v=navy-102",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-102",
+    hit: "images/sounds/hit.mp3?v=navy-102",
+    hit2: "images/sounds/hit-2.mp3?v=navy-102",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-102",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-102`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -1095,7 +1095,7 @@
       : "Unavailable";
     if (canTorpedo) {
       document.querySelector("#unit-detail-torpedo-launch").textContent = `${shipType.torpedoCount} torpedoes · ${shipType.torpedoAlphaDamage} alpha each`;
-      document.querySelector("#unit-detail-torpedo-travel").textContent = `N = ${shipType.torpedoTravelN} · ${shipType.torpedoRange / shipType.torpedoTravelN} hexes per owner phase`;
+      document.querySelector("#unit-detail-torpedo-travel").textContent = `N = ${shipType.torpedoTravelN} · ${shipType.torpedoRange / shipType.torpedoTravelN} hexes per enemy phase`;
       document.querySelector("#unit-detail-torpedo-concealment").textContent = `${shipType.torpedoConcealmentRange} hexes`;
     }
     // An opposing contact exposes ship characteristics, not its private action state.
@@ -1119,7 +1119,7 @@
       : mode === "attack" || mode === "salvo-skill"
       ? (mode === "salvo-skill" ? "Select an enemy in red range to fire every remaining salvo at it." : "Select a red hex to fire the ship's guns.")
       : mode === "torpedo"
-        ? "Hover over a cyan maximum-range hex to preview the three-hex spread. Select it to launch; torpedoes advance when your phase ends."
+        ? "Hover over a cyan maximum-range hex to preview the three-hex spread. Select it to launch; torpedoes advance when the enemy phase ends."
         : "Hover to preview facing. Left-click to move; right-click to set facing.";
     detailPanel.hidden = false;
   }
@@ -2136,7 +2136,7 @@
         showSunkDetails(shipType);
       } else {
         updateDetailPanel(shipType, "Torpedoes in the water");
-        unitReadout.textContent = `${shipType.code} · Torpedoes advance at the end of your phase`;
+        unitReadout.textContent = `${shipType.code} · Torpedoes advance at the end of the enemy phase`;
         if (!shipType.moved) showMovementArea(shipType);
         else markSelectedOrigin(shipType);
       }
@@ -2179,8 +2179,7 @@
         id: ++torpedoSequence, owner: shipType, team: shipType.team, origin: { ...spread.origin }, endpoint,
         bearing: direction, alphaDamage: shipType.torpedoAlphaDamage,
         travelN: shipType.torpedoTravelN, concealmentRange: shipType.torpedoConcealmentRange,
-        steps: 0, progress: 1 / shipType.torpedoRange, attemptedTargets: new Set(),
-        launchedUnderDestroyerFire: returnFire.length > 0
+        steps: 0, progress: 0, attemptedTargets: new Set()
       };
       torpedoes.push(torpedo);
       renderTorpedo(torpedo);
@@ -2191,14 +2190,17 @@
     await resolveLaunchReactions(shipType, returnFire);
   }
 
-  async function advanceTorpedoes(team) {
+  async function advanceIncomingTorpedoes() {
+    const team = battleFlow.activeTeam === "friendly" ? "enemy" : "friendly";
     const moving = torpedoes.filter((torpedo) => torpedo.team === team);
     if (!moving.length) return;
     const flights = torpedoGeometry.planTravel(moving, shipTypes, {
       isLand: (cell) => landCells.has(cellKey(cell.column, cell.row)),
       inBounds: (cell) => cell.column >= 0 && cell.column < COLUMNS && cell.row >= 0 && cell.row < ROWS
     });
-    unitReadout.textContent = `${team === "friendly" ? "Green" : "Red"} torpedoes advancing`;
+    if (flights.some(({ torpedo, from }) => torpedoIsVisible(torpedo, from))) {
+      unitReadout.textContent = `${team === "friendly" ? "Green" : "Red"} torpedoes advancing`;
+    }
     const damagedTargets = new Set();
     const popupCounts = new Map();
     function showTorpedoPopup(target, text) {
@@ -2448,12 +2450,12 @@
       for (const endpoint of spread.endpoints) {
         const bearing = Math.atan2(endpoint.y - spread.origin.y, endpoint.x - spread.origin.x) * 180 / Math.PI;
         const trial = { team: ship.team, origin: spread.origin, endpoint, bearing,
-          travelN: 1, progress: 1 / ship.torpedoRange, steps: 0 };
+          travelN: 1, progress: 0, steps: 0 };
         const [flight] = torpedoGeometry.planTravel([trial], view.contacts, options);
         for (const encounter of flight.misses) {
           const target = encounter.target;
-          const immediate = hexDistance(ship, target) <= ship.torpedoRange / ship.torpedoTravelN;
-          score += torpedoRules.hitChance(target.heading, bearing) * (immediate ? 1 : 0.35);
+          const firstStep = hexDistance(ship, target) <= ship.torpedoRange / ship.torpedoTravelN;
+          score += torpedoRules.hitChance(target.heading, bearing) * (firstStep ? 1 : 0.35);
         }
       }
       if (ship.spotted) {
@@ -2536,8 +2538,8 @@
   function resolvedBattleWinner() {
     const winner = playerObjective?.result(shipTypes);
     if (!winner || winner === "draw") return winner;
-    // A destroyer can still sink the last enemy with torpedoes committed before it sank.
-    return torpedoes.some(torpedo => torpedo.team !== winner && torpedo.launchedUnderDestroyerFire) ? null : winner;
+    // Delayed torpedoes can still hit after their launching fleet has sunk.
+    return torpedoes.some(torpedo => torpedo.team !== winner) ? null : winner;
   }
 
   function finishPlayerBattle() {
@@ -2578,7 +2580,7 @@
     isAnimating = true;
     nextTurnButton.disabled = true;
     try {
-      await advanceTorpedoes(battleFlow.activeTeam);
+      await advanceIncomingTorpedoes();
       resolvePhaseEffects();
       if (finishPlayerBattle()) return;
       let turnEnded = beginNextPhase();
@@ -2586,7 +2588,7 @@
       if (concealmentDemo && battleFlow.phase === "red") {
         await playRedPhase();
         if (finishPlayerBattle()) return;
-        await advanceTorpedoes("enemy");
+        await advanceIncomingTorpedoes();
         resolvePhaseEffects();
         if (finishPlayerBattle()) return;
         recordEvent("Red phase ended.");
