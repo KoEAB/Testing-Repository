@@ -224,7 +224,7 @@ jobs:
               && grep --fixed-strings --quiet 'NAVAL_UNIT_TYPES' /tmp/published-ship-combat-data.js \
               && grep --fixed-strings --quiet 'function calculateReachable' /tmp/published-combat-demo.js \
               && grep --fixed-strings --quiet 'function lineCrossesLand' /tmp/published-combat-demo.js \
-              && grep --fixed-strings --quiet 'function simplifyLandRoute' /tmp/published-combat-demo.js \
+              && grep --fixed-strings --quiet 'function navigationLegClear' /tmp/published-combat-demo.js \
               && grep --fixed-strings --quiet 'async function moveSelectedUnit' /tmp/published-combat-demo.js \
               && grep --fixed-strings --quiet 'async function fireVolley' /tmp/published-combat-demo.js \
               && grep --fixed-strings --quiet 'projectedDamage += preparedSalvo.totalDamage' /tmp/published-combat-demo.js \
