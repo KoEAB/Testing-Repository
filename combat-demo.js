@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-103",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-103",
-    hit: "images/sounds/hit.mp3?v=navy-103",
-    hit2: "images/sounds/hit-2.mp3?v=navy-103",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-103",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-103`)
+    controlClick: "images/sounds/control-click.wav?v=navy-104",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-104",
+    hit: "images/sounds/hit.mp3?v=navy-104",
+    hit2: "images/sounds/hit-2.mp3?v=navy-104",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-104",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-104`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -36,7 +36,6 @@
   const MAX_PAN_MARGIN = 120;
   const AMMO_CONFIRM_MS = 650;
   const MOVE_RANGE = 5;
-  const AIM_RANGE = 3;
   const ATTACK_RANGE = 7;
   const TORPEDO_RANGE = 4;
   const TURN_DURATION = 300;
@@ -47,13 +46,14 @@
   // Clear the ship's rotating icon, then space the parked markers across the launch side.
   const TORPEDO_MARKER_CLEARANCE = 72;
   const TORPEDO_MARKER_SPACING = 13;
-  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires } = window.NAVAL_COMBAT_RULES;
+  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, planCourses, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
   const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
   const { MIN_AP_SHELL_VELOCITY, hexDistance } = combatRules;
   const unitTypeByCode = new Map(window.NAVAL_UNIT_TYPES.map((type) => [type.code, type]));
   const ATTACK_CODES = new Set(window.NAVAL_UNIT_TYPES.filter((type) => type.gun).map((type) => type.code));
   const TORPEDO_CODES = new Set(window.NAVAL_UNIT_TYPES.filter((type) => type.torpedo).map((type) => type.code));
+  const TURN_LIMITS = { submarine: 60, escort: 60, cruiser: 45, capital: 35, aviation: 35, coastal: 35, support: 35 };
   const WRECK_TURNS = { Subs: 0, Light: 1, Med: 2, Heavy: 3 };
   const unitTemplates = new Map([
     ...window.NAVAL_UNIT_TYPES.map(({ code, label, group }) => [code, { code, label, group }]),
@@ -65,7 +65,7 @@
   const shipTypes = trainingBattle ? [
     ["uss-fletcher", "friendly", 17, 24], ["uss-new-orleans", "friendly", 15, 25], ["uss-north-carolina", "friendly", 14, 18],
     ["uss-fletcher", "enemy", 38, 30], ["uss-new-orleans", "enemy", 43, 27], ["uss-north-carolina", "enemy", 34, 27]
-  ].map(([key, team, column, row], index) => createUnitState({ ...unitTemplates.get(key), column, row }, `${team}-${key}-${index}`, team)) : [];
+  ].map(([key, team, column, row], index) => createUnitState({ ...unitTemplates.get(key), column, row, heading: team === "friendly" ? 0 : 180 }, `${team}-${key}-${index}`, team)) : [];
   let unitSequence = shipTypes.length;
 
   function createUnitState(ship, id, team) {
@@ -74,7 +74,8 @@
       ...ship,
       id,
       team,
-      heading: 0,
+      heading: ship.heading ?? 0,
+      turnLimit: TURN_LIMITS[stats.group],
       moved: false,
       attacked: false,
       torpedoed: false,
@@ -184,6 +185,12 @@
   const phaseButtonLabel = document.querySelector("#phase-button-label");
   const gunOrderButton = document.querySelector("#gun-order");
   const torpedoOrderButton = document.querySelector("#torpedo-order");
+  const turnInPlaceButton = document.createElement("button");
+  turnInPlaceButton.type = "button";
+  turnInPlaceButton.textContent = "Turn in place";
+  turnInPlaceButton.hidden = true;
+  torpedoOrderButton.after(turnInPlaceButton);
+  turnInPlaceButton.addEventListener("click", () => moveSelectedUnit());
   const fireRemainingButton = document.querySelector("#fire-remaining-salvos");
   const apButton = document.querySelector("#load-ap-shells");
   const heButton = document.querySelector("#load-he-shells");
@@ -240,7 +247,6 @@
   let inspectedEnemy = null;
   let reachableState = null;
   let attackCells = new Set();
-  let aimState = null;
   let mode = null;
   let isAnimating = false;
   let battleResult = null;
@@ -861,27 +867,52 @@
     return new Set(units.filter((ship) => ship.id !== exceptId && ship.health > 0).map((ship) => cellKey(ship.column, ship.row)));
   }
 
-  function calculateReachable(shipType, units = shipTypes) {
-    const startKey = cellKey(shipType.column, shipType.row);
-    const blocked = occupiedCells(shipType.id, units);
-    const distance = new Map([[startKey, 0]]);
-    const previous = new Map();
-    const queue = [startKey];
-    for (let index = 0; index < queue.length; index += 1) {
-      const currentKey = queue[index];
-      const currentDistance = distance.get(currentKey);
-      if (currentDistance >= shipType.movementRange) continue;
-      const current = parseCellKey(currentKey);
-      getNeighbors(current.column, current.row).forEach((neighbor) => {
-        const neighborKey = cellKey(neighbor.column, neighbor.row);
-        if (distance.has(neighborKey) || landCells.has(neighborKey) || blocked.has(neighborKey)) return;
-        distance.set(neighborKey, currentDistance + 1);
-        previous.set(neighborKey, currentKey);
-        queue.push(neighborKey);
-      });
+  function navigationLegClear(from, to, occupied) {
+    const start = cellCenter(from.column, from.row);
+    const end = cellCenter(to.column, to.row);
+    if (lineCrossesLand(start, end)) return false;
+    const samples = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) / 12);
+    for (let step = 1; step <= samples; step++) {
+      const point = torpedoGeometry.interpolate(start, end, step / samples);
+      const cell = torpedoGeometry.cellAt(point);
+      if (occupied.has(cellKey(cell.column, cell.row))) return false;
     }
-    distance.delete(startKey);
-    return { startKey, distance, previous };
+    return true;
+  }
+
+  function calculateReachable(ship, known = shipTypes.filter(unit => developerMode || visibleToTeam(unit, ship.team))) {
+    const occupied = occupiedCells(ship.id, known);
+    const candidates = [...calculateRadius(ship, ship.movementRange)]
+      .filter(key => !landCells.has(key) && !occupied.has(key)).map(parseCellKey);
+    const checked = new Map();
+    return planCourses(ship, candidates, {
+      distance: hexDistance, bearing: bearingBetween,
+      isClear(from, to) {
+        const key = `${cellKey(from.column, from.row)}>${cellKey(to.column, to.row)}`;
+        if (!checked.has(key)) checked.set(key, navigationLegClear(from, to, occupied));
+        return checked.get(key);
+      }
+    });
+  }
+
+  function stationaryCourse(ship) {
+    return { cell: ship, path: [], heading: ship.heading, remaining: ship.turnLimit };
+  }
+
+  function unobstructedCourse(ship, course) {
+    const occupied = occupiedCells(ship.id);
+    let cell = ship, heading = ship.heading, remaining = ship.turnLimit;
+    const path = [];
+    for (const key of course.path) {
+      const next = parseCellKey(key);
+      if (!navigationLegClear(cell, next, occupied)) break;
+      const nextHeading = bearingBetween(cell, next);
+      remaining -= Math.abs(turnAngle(heading, nextHeading));
+      cell = next;
+      heading = nextHeading;
+      path.push(key);
+    }
+    return { cell, path, heading, remaining: Math.max(0, remaining) };
   }
 
   function calculateRadius(shipType, radius) {
@@ -918,12 +949,12 @@
     });
   }
 
-  function updateTurretIndicators(heading = selectedUnit?.heading) {
-    if (!aimState || aimState.weapon !== "gun" || !selectedUnit) {
+  function updateTurretIndicators(targetKey) {
+    if (!selectedUnit || !targetKey) {
       detailTurrets.hidden = true;
       return;
     }
-    const groups = turretGroupsForHeading(selectedUnit, aimState.targetKey, heading);
+    const groups = turretGroupsForHeading(selectedUnit, targetKey, selectedUnit.heading);
     const readyShells = groups.reduce((sum, group) => sum + (group.ready ? group.shells : 0), 0);
     detailTurretCount.textContent = `${readyShells} / ${selectedUnit.shellCount} shells`;
     detailTurretCircles.replaceChildren(...groups.map((group) => {
@@ -937,12 +968,6 @@
     detailTurrets.hidden = false;
   }
 
-  function clearAimState() {
-    aimState = null;
-    detailTurrets.hidden = true;
-    restoreCommittedFacing();
-  }
-
   function highlightTile(key, className, options = {}) {
     const tile = tileElements.get(key);
     if (!tile) return;
@@ -953,9 +978,10 @@
   }
 
   function clearTacticalHighlights() {
+    updateTurretIndicators();
     clearTorpedoPreview();
     highlightedTiles.forEach((tile) => {
-      tile.classList.remove("is-reachable", "is-unit-selected", "is-route", "is-attackable", "is-torpedoable", "is-placement", "is-facing-option", "is-designated-target");
+      tile.classList.remove("is-reachable", "is-unit-selected", "is-route", "is-attackable", "is-torpedoable", "is-placement");
       delete tile.dataset.distance;
       tile.tabIndex = -1;
     });
@@ -967,20 +993,20 @@
   }
 
   function showMovementArea(shipType) {
-    clearAimState();
+    restoreCommittedFacing();
     clearTacticalHighlights();
     attackCells.clear();
     mode = "move";
     markSelectedOrigin(shipType);
     reachableState = shipType.moved ? null : calculateReachable(shipType);
     if (!reachableState) return;
-    reachableState.distance.forEach((distance, key) => {
-      highlightTile(key, "is-reachable", { distance, focusable: true });
+    reachableState.forEach((course, key) => {
+      highlightTile(key, "is-reachable", { distance: course.distance, focusable: true });
     });
   }
 
   function showAttackArea(shipType, useRemaining = false) {
-    clearAimState();
+    restoreCommittedFacing();
     clearTacticalHighlights();
     reachableState = null;
     mode = useRemaining ? "salvo-skill" : "attack";
@@ -992,7 +1018,7 @@
   }
 
   function showTorpedoArea(shipType) {
-    clearAimState();
+    restoreCommittedFacing();
     clearTacticalHighlights();
     reachableState = null;
     mode = "torpedo";
@@ -1004,12 +1030,14 @@
   }
 
   function canTargetWithGuns(ship, key) {
-    return !targetIsFriendly(key, ship) && !lineOfFireBlocked(ship, key);
+    return !targetIsFriendly(key, ship) && !lineOfFireBlocked(ship, key) &&
+      turretGroupsForHeading(ship, key, ship.heading).some(group => group.ready);
   }
 
   function canTargetWithTorpedoes(ship, key) {
-    return hexDistance(ship, parseCellKey(key)) === ship.torpedoRange && !targetIsFriendly(key, ship) &&
-      Boolean(torpedoSpread(ship, key));
+    const cell = parseCellKey(key);
+    return hexDistance(ship, cell) === ship.torpedoRange && !targetIsFriendly(key, ship) &&
+      torpedoBearingAllowed(ship.code, ship.heading, bearingBetween(ship, cell)) && Boolean(torpedoSpread(ship, key));
   }
 
   function torpedoSpread(ship, key) {
@@ -1032,22 +1060,6 @@
       tile.classList.add("is-torpedo-preview");
       torpedoPreviewTiles.add(tile);
     });
-  }
-
-  function showFacingArea(targetKey, weapon, useRemaining = false) {
-    clearTacticalHighlights();
-    mode = "aim";
-    aimState = { targetKey, weapon, useRemaining };
-    attackCells = calculateRadius(selectedUnit, AIM_RANGE);
-    markSelectedOrigin(selectedUnit);
-    attackCells.forEach((key) => {
-      highlightTile(key, "is-facing-option", { focusable: true });
-    });
-    highlightTile(targetKey, "is-designated-target");
-    updateTurretIndicators();
-    unitReadout.textContent = `${selectedUnit.code} · Choose a facing within ${AIM_RANGE} hexes`;
-    const target = parseCellKey(targetKey);
-    updateDetailPanel(selectedUnit, `Target ${coordinateLabel(target.column, target.row)} · Choose facing`);
   }
 
   function updateDetailPortrait(shipName) {
@@ -1114,16 +1126,17 @@
     gunOrderButton.disabled = !gunsReady(shipType);
     torpedoOrderButton.hidden = !canTorpedo || !canOrder;
     torpedoOrderButton.disabled = !torpedoesReady(shipType);
-    gunOrderButton.parentElement.hidden = !canOrder || (!canAttack && !canTorpedo);
+    turnInPlaceButton.hidden = !canOrder || isAnimating || shipType !== selectedUnit || shipType.moved ||
+      !reachableState || reachableState.size > 0;
+    gunOrderButton.parentElement.hidden = !canOrder || (!canAttack && !canTorpedo && turnInPlaceButton.hidden);
     refreshSkillButton();
     detailStatus.textContent = status;
-    detailInstruction.textContent = mode === "aim"
-      ? "Select a highlighted hex within 3 of this ship to set its heading, then fire at the chosen target. Hover to preview turret arcs."
-      : mode === "attack" || mode === "salvo-skill"
+    detailInstruction.textContent = mode === "attack" || mode === "salvo-skill"
       ? (mode === "salvo-skill" ? "Select an enemy in red range to fire every remaining salvo at it." : "Select a red hex to fire the ship's guns.")
       : mode === "torpedo"
         ? "Hover over a cyan maximum-range hex to preview the three-hex spread. Select it to launch; torpedoes advance when the enemy phase ends."
-        : "Hover to preview facing. Left-click to move; right-click to set facing.";
+        : developerMode ? "Select a highlighted course and confirm the arrival heading. Right-click to test a heading."
+          : "Select a highlighted course, then confirm the arrival heading.";
     detailPanel.hidden = false;
   }
 
@@ -1155,7 +1168,7 @@
     const showGunControls = controlsShip && ATTACK_CODES.has(selectedUnit.code);
     const ready = showGunControls && canControl && gunsReady(selectedUnit);
     const salvoSkillActive = showGunControls &&
-      (firingRemainingSalvos || mode === "salvo-skill" || (mode === "aim" && Boolean(aimState?.useRemaining)));
+      (firingRemainingSalvos || mode === "salvo-skill");
     fireRemainingButton.hidden = !showGunControls;
     fireRemainingButton.disabled = !ready;
     fireRemainingButton.classList.toggle("is-active", salvoSkillActive);
@@ -1340,42 +1353,27 @@
     recordEvent(`${ship.label} switched to ${type}; guns reload next turn.`, [], [ship.team]);
   }
 
-  function setMarkerHeading(shipType, targetCell, options = {}) {
-    const from = cellCenter(shipType.column, shipType.row);
-    const to = cellCenter(targetCell.column, targetCell.row);
-    return setHeadingBetween(shipType, from, to, options);
-  }
-
-  function setHeadingBetween(shipType, from, to, options = {}) {
-    const marker = unitElements.get(shipType.id);
-    let heading = Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
-    const current = Number(marker.dataset.heading || shipType.heading || 0);
-    while (heading - current > 180) heading -= 360;
-    while (heading - current < -180) heading += 360;
-    marker.dataset.heading = String(heading);
-    marker.style.setProperty("--heading", `${heading}deg`);
-    if (options.commit) shipType.heading = heading;
-    return heading;
+  function setShipHeading(ship, heading, commit = true) {
+    const marker = unitElements.get(ship.id);
+    const current = Number(marker.dataset.heading || ship.heading);
+    const angle = current + turnAngle(current, heading);
+    marker.dataset.heading = String(angle);
+    marker.style.setProperty("--heading", `${angle}deg`);
+    if (commit) ship.heading = angle;
   }
 
   function restoreCommittedFacing() {
     clearTorpedoPreview();
     if (!selectedUnit || isAnimating) return;
-    const marker = unitElements.get(selectedUnit.id);
-    marker.dataset.heading = String(selectedUnit.heading);
-    marker.style.setProperty("--heading", `${selectedUnit.heading}deg`);
-    if (mode === "aim") updateTurretIndicators(selectedUnit.heading);
+    setShipHeading(selectedUnit, selectedUnit.heading, false);
+    updateTurretIndicators();
   }
 
   function previewMovementFacing(key) {
     if (!selectedUnit || isAnimating) return;
-    if (mode === "torpedo") {
-      previewTorpedoSpread(key);
-    } else if (mode === "aim" && aimState && attackCells.has(key)) {
-      updateTurretIndicators(setMarkerHeading(selectedUnit, parseCellKey(key)));
-    } else if (mode === "move" && reachableState?.distance.has(key)) {
-      setMarkerHeading(selectedUnit, parseCellKey(key));
-    }
+    if (mode === "torpedo") previewTorpedoSpread(key);
+    else if (gunRangeOpen()) updateTurretIndicators(attackCells.has(key) ? key : null);
+    else if (mode === "move" && reachableState?.has(key)) setShipHeading(selectedUnit, reachableState.get(key).heading, false);
   }
 
   function handleTileRightClick(event, key) {
@@ -1384,37 +1382,27 @@
       paintTerrain(key);
       return;
     }
-    if (mode !== "move" || !battleFlow.canControl(selectedUnit) || isAnimating || !reachableState?.distance.has(key)) return;
+    if (!developerMode || mode !== "move" || !battleFlow.canControl(selectedUnit) || isAnimating) return;
     const target = parseCellKey(key);
-    setMarkerHeading(selectedUnit, target, { commit: true });
+    const distance = hexDistance(selectedUnit, target);
+    if (!distance || distance > selectedUnit.movementRange) return;
+    setShipHeading(selectedUnit, bearingBetween(selectedUnit, target));
+    showMovementArea(selectedUnit);
     updateDetailPanel(selectedUnit, `Facing ${coordinateLabel(target.column, target.row)}`);
     recordEvent(`${selectedUnit.label} turned toward ${coordinateLabel(target.column, target.row)}.`, [selectedUnit]);
   }
 
-  function queueAttackAim(targetKey, weapon, useRemaining = false) {
-    if (!battleFlow.canControl(selectedUnit) || isAnimating || !attackCells.has(targetKey) || targetIsFriendly(targetKey, selectedUnit)) return;
-    if (weapon === "gun" && lineOfFireBlocked(selectedUnit, targetKey)) return;
-    if (weapon === "gun" && !gunsReady(selectedUnit)) return;
-    if (weapon === "torpedo" && (selectedUnit.torpedoed || selectedUnit.torpedoReloadRemaining > 0 || !TORPEDO_CODES.has(selectedUnit.code))) return;
-    if (useRemaining && !unitAt(targetKey, selectedUnit.id)) return;
-    if (weapon === "torpedo") fireTorpedoes(targetKey);
-    else showFacingArea(targetKey, weapon, useRemaining);
-  }
-
-  function confirmFacing(key) {
-    if (mode !== "aim" || !aimState || !battleFlow.canControl(selectedUnit) || isAnimating || !attackCells.has(key)) return;
-    const heading = setMarkerHeading(selectedUnit, parseCellKey(key));
-    const groups = aimState.weapon === "gun" ? turretGroupsForHeading(selectedUnit, aimState.targetKey, heading).filter((group) => group.ready) : [];
-    if (aimState.weapon === "gun" && !groups.length) {
-      updateDetailPanel(selectedUnit, "No turrets can bear from that heading");
+  function issueRangedOrder(key) {
+    if (!battleFlow.canControl(selectedUnit) || isAnimating || !attackCells.has(key)) return;
+    if (mode === "torpedo") {
+      fireTorpedoes(key);
       return;
     }
-    setMarkerHeading(selectedUnit, parseCellKey(key), { commit: true });
-    const order = aimState;
-    aimState = null;
-    detailTurrets.hidden = true;
-    if (order.weapon === "gun") fireVolley(order.targetKey, order.useRemaining, groups);
-    else fireTorpedoes(order.targetKey);
+    if (!gunsReady(selectedUnit) || !canTargetWithGuns(selectedUnit, key)) return;
+    const useRemaining = mode === "salvo-skill";
+    if (useRemaining && !unitAt(key, selectedUnit.id)) return;
+    const groups = turretGroupsForHeading(selectedUnit, key, selectedUnit.heading).filter(group => group.ready);
+    fireVolley(key, useRemaining, groups);
   }
 
   function handleUnitClick(event, marker, shipType) {
@@ -1429,18 +1417,13 @@
     }
     const choosingTarget = mode === "attack" || mode === "salvo-skill" || mode === "torpedo";
     const sameTeam = selectedUnit?.team === shipType.team;
-    if ((choosingTarget || mode === "aim") && sameTeam && selectedUnit.id !== shipType.id) {
+    if (choosingTarget && sameTeam && selectedUnit.id !== shipType.id) {
       selectUnit(marker, shipType);
       return;
     }
     const key = cellKey(shipType.column, shipType.row);
-    if (mode === "aim") {
-      if (attackCells.has(key)) confirmFacing(key);
-      else deselectUnit();
-      return;
-    }
     if (choosingTarget && selectedUnit && !sameTeam && attackCells.has(key)) {
-      queueAttackAim(key, mode === "torpedo" ? "torpedo" : "gun", mode === "salvo-skill");
+      issueRangedOrder(key);
       return;
     }
     if (choosingTarget && sameTeam) return;
@@ -1459,7 +1442,7 @@
   function selectUnit(marker, shipType) {
     if (isAnimating || !battleFlow.canControl(shipType) || !unitIsVisible(shipType)) return;
     placementOrder = null;
-    clearAimState();
+    restoreCommittedFacing();
     map.querySelectorAll(".map-unit.is-selected").forEach((unit) => unit.classList.remove("is-selected"));
     selectedUnit = shipType;
     inspectedEnemy = null;
@@ -1528,7 +1511,7 @@
   }
 
   function gunRangeOpen() {
-    return mode === "attack" || mode === "salvo-skill" || (mode === "aim" && aimState?.weapon === "gun");
+    return mode === "attack" || mode === "salvo-skill";
   }
 
   function activateGunMode() {
@@ -1559,7 +1542,7 @@
   function deselectUnit() {
     if (isAnimating) return;
     placementOrder = null;
-    clearAimState();
+    restoreCommittedFacing();
     selectedUnit = null;
     inspectedEnemy = null;
     updateConcealmentOutline(null);
@@ -1571,16 +1554,6 @@
     clearTacticalHighlights();
     detailPanel.hidden = true;
     unitReadout.textContent = "Select a ship-type marker";
-  }
-
-  function buildPath(targetKey, route = reachableState) {
-    const path = [];
-    let currentKey = targetKey;
-    while (currentKey && currentKey !== route.startKey) {
-      path.unshift(currentKey);
-      currentKey = route.previous.get(currentKey);
-    }
-    return currentKey === route.startKey ? path : [];
   }
 
   function pointIntersectsLand(point, clearance = 18, ignoredKeys = null) {
@@ -1630,71 +1603,62 @@
     return blocked;
   }
 
-  function simplifyLandRoute(points) {
-    const simplified = [points[0]];
-    let currentIndex = 0;
-    while (currentIndex < points.length - 1) {
-      let nextIndex = currentIndex + 1;
-      for (let candidate = points.length - 1; candidate > currentIndex; candidate -= 1) {
-        if (!lineCrossesLand(points[currentIndex], points[candidate])) {
-          nextIndex = candidate;
-          break;
-        }
-      }
-      simplified.push(points[nextIndex]);
-      currentIndex = nextIndex;
-    }
-    return simplified;
-  }
-
   function wait(milliseconds) {
     return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
   }
 
   async function moveSelectedUnit(targetKey) {
-    if (!battleFlow.canControl(selectedUnit) || selectedUnit.moved || !reachableState?.distance.has(targetKey) || isAnimating) return;
-    const path = buildPath(targetKey);
-    if (!path.length) return;
+    const ship = selectedUnit;
+    if (!battleFlow.canControl(ship) || ship.moved || !reachableState || isAnimating) return;
+    const planned = targetKey ? reachableState.get(targetKey) : reachableState.size ? null : stationaryCourse(ship);
+    if (!planned) return;
+    const course = unobstructedCourse(ship, planned);
     isAnimating = true;
+    nextTurnButton.disabled = true;
     mode = null;
-    await moveShip(selectedUnit, targetKey, path, true);
-    isAnimating = false;
-    clearTacticalHighlights();
-    markSelectedOrigin(selectedUnit);
-    updateConcealmentOutline(selectedUnit);
-    updateDetailPanel(selectedUnit, "Movement complete");
-    unitReadout.textContent = `${selectedUnit.code} · Movement complete`;
+    try {
+      if (course.path.length) await moveShip(ship, course, true);
+      await confirmArrivalHeading(ship, course);
+    } finally {
+      isAnimating = false;
+      nextTurnButton.disabled = false;
+      showMovementArea(ship);
+      updateConcealmentOutline(ship);
+      updateDetailPanel(ship, "Movement complete");
+      unitReadout.textContent = `${ship.code} · Movement complete`;
+    }
   }
 
-  async function moveShip(shipType, targetKey, path, playerOrder) {
-    const originLabel = coordinateLabel(shipType.column, shipType.row);
-    const marker = unitElements.get(shipType.id);
-    const targetCell = parseCellKey(targetKey);
-    const startPoint = cellCenter(shipType.column, shipType.row);
-    const targetPoint = cellCenter(targetCell.column, targetCell.row);
-    const landInWay = lineCrossesLand(startPoint, targetPoint);
-    const navigablePoints = [startPoint, ...path.map((key) => {
-      const cell = parseCellKey(key);
-      return cellCenter(cell.column, cell.row);
-    })];
-    const routePoints = landInWay ? simplifyLandRoute(navigablePoints) : [startPoint, targetPoint];
-    marker.dataset.lastRoute = landInWay ? "detour" : "direct";
-    marker.dataset.routeSegments = String(routePoints.length - 1);
+  function completeMovement(ship, heading) {
+    setShipHeading(ship, heading);
+    ship.moved = true;
+    refreshUnitDisplay(ship);
+    recordEvent(`${ship.label} finished its maneuver on heading ${compassHeading(ship.heading)}.`, [ship]);
+  }
+
+  async function moveShip(ship, course, playerOrder) {
+    const marker = unitElements.get(ship.id);
+    let current = ship;
+    marker.dataset.lastRoute = course.path.length > 1 ? "detour" : "direct";
+    marker.dataset.routeSegments = String(course.path.length);
     if (playerOrder) {
       clearTacticalHighlights();
-      if (landInWay) path.forEach((key) => highlightTile(key, "is-route"));
-      updateDetailPanel(shipType, "Underway");
-      unitReadout.textContent = `${shipType.code} · Underway`;
+      course.path.forEach(key => highlightTile(key, "is-route"));
+      updateDetailPanel(ship, "Underway");
+      unitReadout.textContent = `${ship.code} · Underway`;
     }
     marker.classList.add("is-moving");
-    for (let index = 1; index < routePoints.length; index += 1) {
-      const from = routePoints[index - 1];
-      const to = routePoints[index];
-      const previousHeading = Number(marker.dataset.heading || shipType.heading);
-      const nextHeading = setHeadingBetween(shipType, from, to, { commit: true });
-      if (!unitIsVisible(shipType)) continue;
-      if (Math.abs(nextHeading - previousHeading) > 1) await wait(TURN_DURATION);
-      const movement = marker.animate([
+    for (const key of course.path) {
+      const next = parseCellKey(key);
+      const from = cellCenter(current.column, current.row);
+      const to = cellCenter(next.column, next.row);
+      const heading = bearingBetween(current, next);
+      const turn = Math.abs(turnAngle(ship.heading, heading));
+      setShipHeading(ship, heading);
+      current = next;
+      if (!unitIsVisible(ship)) continue;
+      if (turn > 1) await wait(TURN_DURATION);
+      const motion = marker.animate([
         { left: `${from.x}px`, top: `${from.y}px` },
         { left: `${to.x}px`, top: `${to.y}px` }
       ], {
@@ -1702,20 +1666,18 @@
         easing: "linear",
         fill: "forwards"
       });
-      await movement.finished;
+      await motion.finished;
       positionMarkerAtPoint(marker, to);
-      movement.cancel();
+      motion.cancel();
     }
-    positionMarker(marker, targetCell.column, targetCell.row);
-    shipType.column = targetCell.column;
-    shipType.row = targetCell.row;
-    shipType.moved = true;
-    refreshUnitDisplay(shipType);
-    refreshDeathMarkerVisibility();
+    const destination = course.cell;
+    positionMarker(marker, destination.column, destination.row);
+    ship.column = destination.column;
+    ship.row = destination.row;
     updateDetection();
+    refreshDeathMarkerVisibility();
     renderDeveloperLists();
     marker.classList.remove("is-moving");
-    recordEvent(`${shipType.label} moved from ${originLabel} to ${coordinateLabel(targetCell.column, targetCell.row)}${landInWay ? " around land" : ""}.`, [], [shipType.team]);
   }
 
   function createEffect(className, center) {
@@ -2122,7 +2084,7 @@
 
   async function fireTorpedoes(targetKey) {
     if (!battleFlow.canControl(selectedUnit) || selectedUnit.torpedoed || selectedUnit.torpedoReloadRemaining > 0 ||
-        targetIsFriendly(targetKey, selectedUnit) || isAnimating || !attackCells.has(targetKey)) return;
+        isAnimating || !attackCells.has(targetKey) || !canTargetWithTorpedoes(selectedUnit, targetKey)) return;
     const shipType = selectedUnit;
     const spread = torpedoSpread(shipType, targetKey);
     if (!spread) return;
@@ -2151,15 +2113,9 @@
 
   async function launchSpread(shipType, targetKey, spread) {
     const bearing = Math.atan2(spread.middle.y - spread.origin.y, spread.middle.x - spread.origin.x) * 180 / Math.PI;
-    const difference = ((bearing - shipType.heading + 540) % 360) - 180;
+    const difference = turnAngle(shipType.heading, bearing);
     shipType.angleWhenFiring = difference;
     shipType.broadsideWhenFiring = difference >= 0 ? "right" : "left";
-    // Submarines fire ahead; destroyers use the nearer broadside.
-    const heading = ["SS", "SSV"].includes(shipType.code) ? bearing : bearing + (difference >= 0 ? -90 : 90);
-    const marker = unitElements.get(shipType.id);
-    marker.dataset.heading = String(heading);
-    marker.style.setProperty("--heading", `${heading}deg`);
-    shipType.heading = heading;
     if (shipType === selectedUnit) {
       clearTacticalHighlights();
       markSelectedOrigin(shipType);
@@ -2308,24 +2264,15 @@
       if (placementOrder) placeUnit(key);
       return;
     }
-    if (mode === "aim") {
-      if (attackCells.has(key)) confirmFacing(key);
-      else deselectUnit();
-      return;
-    }
     const visibleEnemy = shipTypes.find((ship) => !battleFlow.canControl(ship) && ship.health > 0 &&
       cellKey(ship.column, ship.row) === key && unitIsVisible(ship));
     if (placementOrder) {
       placeUnit(key);
     } else if ((mode === "attack" || mode === "salvo-skill" || mode === "torpedo") && selectedUnit && targetIsFriendly(key, selectedUnit)) {
       return;
-    } else if (mode === "salvo-skill" && attackCells.has(key)) {
-      queueAttackAim(key, "gun", true);
-    } else if (mode === "attack" && attackCells.has(key)) {
-      queueAttackAim(key, "gun");
-    } else if (mode === "torpedo" && attackCells.has(key)) {
-      queueAttackAim(key, "torpedo");
-    } else if (mode === "move" && reachableState?.distance.has(key)) {
+    } else if (attackCells.has(key) && (gunRangeOpen() || mode === "torpedo")) {
+      issueRangedOrder(key);
+    } else if (mode === "move" && reachableState?.has(key)) {
       moveSelectedUnit(key);
     } else if (visibleEnemy) {
       if (inspectedEnemy?.id === visibleEnemy.id) deselectUnit();
@@ -2369,7 +2316,7 @@
   function hasRemainingActions(ship) {
     if (!battleFlow.canControl(ship)) return false;
     if (ship.skills.some((id) => skillRules.canActivate(ship, id, battleFlow.phaseIndex))) return true;
-    if (!ship.moved && calculateReachable(ship).distance.size > 0) return true;
+    if (!ship.moved) return true;
     if (gunsReady(ship)) {
       for (const key of calculateRadius(ship, ship.gunRange)) {
         if (canTargetWithGuns(ship, key)) return true;
@@ -2416,35 +2363,28 @@
   function estimateGunDamage(ship, cell, target, shellType) {
     const attacker = { ...ship, shellType };
     const range = hexDistance(cell, target);
+    const groups = turretGroupsForHeading({ ...ship, column: cell.column, row: cell.row },
+      cellKey(target.column, target.row), cell.heading ?? ship.heading);
+    const shells = groups.reduce((sum, group) => sum + (group.ready ? group.shells : 0), 0);
+    if (!shells) return 0;
     const damage = combatRules.expectedShellDamage(attacker, target, range, bearingBetween(target, cell));
-    if (shellType === "AP") return damage * ship.shellCount;
+    if (shellType === "AP") return damage * shells;
     const chance = window.NAVAL_COMBAT_RULES.heFireChance(ship.mainGunCaliberMm);
     const hit = 1 - combatRules.calculateMissChance(attacker, target, range);
     // Assign only partial value to future fire damage since the target can clear it.
     const freeZones = FIRE_ZONES.length - target.fires;
-    const ignitions = freeZones * (1 - (1 - chance * hit / FIRE_ZONES.length) ** ship.shellCount);
-    return damage * ship.shellCount + ignitions * target.maxHealth * 0.045;
+    const ignitions = freeZones * (1 - (1 - chance * hit / FIRE_ZONES.length) ** shells);
+    return damage * shells + ignitions * target.maxHealth * 0.045;
   }
 
-  function chooseGunFacing(ship, target, contacts) {
-    const key = cellKey(target.column, target.row);
-    let best = null;
-    for (const option of calculateRadius(ship, AIM_RANGE)) {
-      const cell = parseCellKey(option);
-      const heading = bearingBetween(ship, cell);
-      const groups = turretGroupsForHeading(ship, key, heading).filter(group => group.ready);
-      if (!groups.length) continue;
-      let exposure = 0;
-      for (const enemy of contacts) {
-        if (hexDistance(ship, enemy) > enemy.gunRange || lineOfFireBlocked(enemy, cellKey(ship.column, ship.row))) continue;
-        const angle = (bearingBetween(ship, enemy) - heading) * Math.PI / 180;
-        exposure += Math.sin(angle) ** 2 * (enemy.code === "BB" ? 1.5 : 1);
-      }
-      const power = groups.reduce((sum, group) => sum + group.shells, 0) / ship.shellCount;
-      const score = power - exposure * (ship.health < ship.maxHealth * 0.4 ? 0.55 : 0.28);
-      if (!best || score > best.score) best = { cell, score };
-    }
-    return best?.cell;
+  function availableManeuvers(ship, known) {
+    const courses = calculateReachable(ship, known);
+    const options = courses.size ? [...courses.values()] : [stationaryCourse(ship)];
+    return options.flatMap(({ cell, heading, remaining }) => {
+      const limit = Math.floor(remaining + 1e-6);
+      const offsets = new Set([-limit, -Math.floor(limit / 2), 0, Math.floor(limit / 2), limit]);
+      return [...offsets].map(offset => ({ column: cell.column, row: cell.row, heading: heading + offset }));
+    });
   }
 
   function chooseSpread(ship, view) {
@@ -2457,7 +2397,8 @@
     };
     for (const key of calculateRadius(ship, ship.torpedoRange)) {
       const cell = parseCellKey(key);
-      if (hexDistance(ship, cell) !== ship.torpedoRange || view.fleet.some(ally => !hexDistance(ally, cell))) continue;
+      if (hexDistance(ship, cell) !== ship.torpedoRange || !torpedoBearingAllowed(ship.code, ship.heading, bearingBetween(ship, cell)) ||
+          view.fleet.some(ally => !hexDistance(ally, cell))) continue;
       const spread = torpedoSpread(ship, key);
       if (!spread) continue;
       let score = 0;
@@ -2489,8 +2430,7 @@
       neighbors: cell => getNeighbors(cell.column, cell.row),
       water: cell => !landCells.has(cellKey(cell.column, cell.row)),
       clear: (cell, target) => !lineOfFireBlocked(cell, cellKey(target.column, target.row)),
-      reachable: (ship, known) => Array.from(calculateReachable(ship, known).distance.keys(), parseCellKey),
-      estimate: estimateGunDamage, aim: chooseGunFacing, spreads: chooseSpread
+      reachable: availableManeuvers, estimate: estimateGunDamage, spreads: chooseSpread
     }, playerObjective);
   }
 
@@ -2505,23 +2445,21 @@
     } else if (order.move) {
       const key = cellKey(order.move.column, order.move.row);
       const view = redObservation();
-      const route = calculateReachable(ship, [...view.fleet, ...view.contacts]);
-      if (ship.moved || !route.distance.has(key)) return false;
-      const path = buildPath(key, route);
-      // Resolve physical obstructions only after the order has been committed.
-      const blocked = occupiedCells(ship.id);
-      const obstruction = path.findIndex(step => blocked.has(step));
-      if (obstruction >= 0) path.splice(obstruction);
-      ship.moved = true;
-      if (path.length) await moveShip(ship, path.at(-1), path, false);
+      const courses = calculateReachable(ship, [...view.fleet, ...view.contacts]);
+      const staying = key === cellKey(ship.column, ship.row);
+      const planned = staying && !courses.size ? stationaryCourse(ship) : courses.get(key);
+      if (ship.moved || !planned || !Number.isFinite(order.move.heading) ||
+          Math.abs(turnAngle(planned.heading, order.move.heading)) > planned.remaining + 1e-6) return false;
+      const course = unobstructedCourse(ship, planned);
+      if (course.path.length) await moveShip(ship, course, false);
+      const offset = turnAngle(course.heading, order.move.heading);
+      const heading = course.heading + Math.max(-course.remaining, Math.min(course.remaining, offset));
+      completeMovement(ship, heading);
     } else if (order.fire) {
       const key = cellKey(order.fire.column, order.fire.row);
       const target = unitAt(key, ship.id, ship.team);
-      if (!gunsReady(ship) || !target || hexDistance(ship, target) > ship.gunRange ||
-          !canTargetWithGuns(ship, key) || !order.face || hexDistance(ship, order.face) > AIM_RANGE) return false;
-      const heading = setMarkerHeading(ship, order.face, { commit: true });
-      const groups = turretGroupsForHeading(ship, key, heading).filter(group => group.ready);
-      if (!groups.length) return false;
+      if (!gunsReady(ship) || !target || hexDistance(ship, target) > ship.gunRange || !canTargetWithGuns(ship, key)) return false;
+      const groups = turretGroupsForHeading(ship, key, ship.heading).filter((group) => group.ready);
       const salvos = await fireSalvoSequence(ship, target, key, true, groups);
       if (ship.health <= 0 || target.health <= 0) playEffect(SOUND_PATHS.enemyDestroyed);
       else if (salvos.some(salvo => salvo.damageDealt)) playEffect(SOUND_PATHS.hit);
@@ -2796,10 +2734,10 @@
       gesture.kind = "hold";
       if (!map.contains(target)) return;
       const key = target.dataset.cell;
-      if (!terrainMode && key && (mode === "aim" || mode === "torpedo")) {
+      if (!terrainMode && key && (gunRangeOpen() || mode === "torpedo")) {
         gesture.kind = "preview";
         previewMovementFacing(key);
-      } else if (!terrainMode && key && (mode !== "move" || !reachableState?.distance.has(key))) {
+      } else if (!terrainMode && key && (mode !== "move" || !reachableState?.has(key))) {
         // Resting on empty water must not lock out a subsequent drag.
         gesture.kind = "pan";
       } else {
@@ -2936,6 +2874,53 @@
   detailHeading.addEventListener("pointercancel", stopDetailDragging);
 
   detailClose.addEventListener("click", deselectUnit);
+  function compassHeading(heading) {
+    const degrees = ((Math.round(heading + 90) % 360) + 360) % 360;
+    return `${String(degrees).padStart(3, "0")}°`;
+  }
+
+  const headingDialog = document.createElement("dialog");
+  headingDialog.className = "combat-confirmation arrival-heading";
+  headingDialog.setAttribute("aria-labelledby", "arrival-heading-title");
+  headingDialog.innerHTML = `
+    <form method="dialog">
+      <h2 id="arrival-heading-title">Set arrival heading</h2>
+      <p id="arrival-heading-limit"></p>
+      <label for="arrival-heading-offset">Heading <output id="arrival-heading-value"></output></label>
+      <input id="arrival-heading-offset" type="range" min="0" max="0" step="1" />
+      <div class="combat-confirmation-actions"><button type="submit" value="confirm">Confirm heading</button></div>
+    </form>
+  `;
+  document.body.appendChild(headingDialog);
+  headingDialog.addEventListener("cancel", event => event.preventDefault());
+
+  async function confirmArrivalHeading(ship, course) {
+    const slider = headingDialog.querySelector("input");
+    const output = headingDialog.querySelector("output");
+    const limit = Math.floor(course.remaining + 1e-6);
+    slider.min = -limit;
+    slider.max = limit;
+    slider.value = 0;
+    slider.disabled = limit === 0;
+    headingDialog.querySelector("#arrival-heading-limit").textContent = limit
+      ? `Up to ${limit}° to port or starboard. Keep the slider centered to stay on course.`
+      : "The route used your turning allowance. Confirm to keep the arrival heading.";
+    const preview = () => {
+      const heading = course.heading + Number(slider.value);
+      output.value = compassHeading(heading);
+      slider.setAttribute("aria-valuetext", output.value);
+      setShipHeading(ship, heading, false);
+    };
+    preview();
+    slider.addEventListener("input", preview);
+    await new Promise(resolve => {
+      headingDialog.addEventListener("close", resolve, { once: true });
+      headingDialog.showModal();
+    });
+    slider.removeEventListener("input", preview);
+    completeMovement(ship, course.heading + Number(slider.value));
+  }
+
   const confirmationDialog = document.createElement("dialog");
   confirmationDialog.className = "combat-confirmation";
   confirmationDialog.setAttribute("aria-labelledby", "combat-confirmation-title");
@@ -2983,7 +2968,7 @@
   heButton.addEventListener("click", () => loadAmmunition("HE"));
   consumableButtons.forEach((button) => button.addEventListener("click", () => activateConsumable(button.dataset.consumable)));
   window.addEventListener("keydown", (event) => {
-    if (battleResult || event.repeat || confirmationDialog.open) return;
+    if (battleResult || event.repeat || confirmationDialog.open || headingDialog.open) return;
     const key = event.key.toLowerCase();
     const shortcutAllowed = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       !event.target.closest("input, select, textarea, [contenteditable]");

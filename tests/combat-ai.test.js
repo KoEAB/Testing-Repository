@@ -22,7 +22,7 @@ const sensors = {
 const board = {
   center: cell => ({ x: cell.column, y: cell.row }),
   distance: hexDistance, clear: () => true, reachable: () => [],
-  estimate: () => 40, aim: () => ({ column: 11, row: 8 })
+  estimate: () => 40
 };
 
 test("hidden ships, torpedoes and private enemy state cannot change observations or orders", () => {

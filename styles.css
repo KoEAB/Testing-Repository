@@ -2375,17 +2375,17 @@ p {
   inset: 56px 32px;
   content: "";
   pointer-events: none;
-  background: url("images/terrain/grid.svg?v=navy-103") -32px -56px repeat;
+  background: url("images/terrain/grid.svg?v=navy-104") -32px -56px repeat;
 }
 
 .tactical-board {
-  --ocean-texture: url("images/terrain/swell.webp?v=navy-103");
-  --land-texture: url("images/terrain/highlands.webp?v=navy-103");
+  --ocean-texture: url("images/terrain/swell.webp?v=navy-104");
+  --land-texture: url("images/terrain/highlands.webp?v=navy-104");
 }
 
 .tactical-board[data-terrain="northern-lights"],
 .tactical-board[data-terrain="northern-waters"] {
-  --land-texture: url("images/terrain/alpine.webp?v=navy-103");
+  --land-texture: url("images/terrain/alpine.webp?v=navy-104");
 }
 
 .hex-cell {
@@ -2412,8 +2412,8 @@ p {
 }
 
 /* Highlight the rim independently so tactical colors never hide the terrain. */
-.hex-cell:is(.land-hex, .map-edge, .is-reachable, .is-facing-option, .is-attackable, .is-torpedoable,
-    .is-placement, .is-route, .is-unit-selected, .is-designated-target, .is-torpedo-preview)::after {
+.hex-cell:is(.land-hex, .map-edge, .is-reachable, .is-attackable, .is-torpedoable,
+    .is-placement, .is-route, .is-unit-selected, .is-torpedo-preview)::after {
   position: absolute;
   inset: 0;
   content: "";
@@ -2423,8 +2423,8 @@ p {
     32.5px 1px, 1px 50%, 32.5px 111px, 95.5px 111px, 127px 50%, 95.5px 1px, 32.5px 1px);
 }
 
-.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-103"); }
-.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-103"); }
+.sea-hex.has-shore::before { --shore: url("images/terrain/shallows.webp?v=navy-104"); }
+.land-hex.has-shore::before { --shore: url("images/terrain/cliffs.webp?v=navy-104"); }
 
 .land-hex {
   --rim: rgb(226 223 194 / 28%);
@@ -2443,8 +2443,7 @@ p {
 .land-hex.terrain-painted::before { --tint: rgb(255 255 255 / 10%); }
 .sea-hex.terrain-painted::before { background-color: rgb(255 255 255 / 10%); }
 
-.hex-cell.is-reachable,
-.hex-cell.is-facing-option {
+.hex-cell.is-reachable {
   --rim: #e8c578;
   --highlight: radial-gradient(circle, #e5c27b52, #dab86919 68%);
   z-index: 2;
@@ -2465,8 +2464,6 @@ p {
   cursor: crosshair;
 }
 
-.hex-cell.is-facing-option { cursor: crosshair; }
-
 .hex-cell.is-placement {
   --rim: #9fe8b8;
   --highlight: linear-gradient(#48c69530, #48c69530);
@@ -2485,7 +2482,6 @@ p {
   z-index: 3;
 }
 
-.hex-cell.is-designated-target,
 .hex-cell.is-torpedo-preview {
   --rim: #ff9c8e;
   --highlight: radial-gradient(circle, #ef685dc9, #bd353688);
@@ -2496,14 +2492,14 @@ p {
   background: var(--highlight, transparent);
 }
 
-.hex-cell:is(.is-reachable, .is-facing-option, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible) {
+.hex-cell:is(.is-reachable, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible) {
   --rim: white;
   outline: none;
 }
 
 /* A heavier outline picks out the active cell, even within a highlighted area. */
-.hex-cell:is(.is-unit-selected, .is-designated-target, .is-route, .is-torpedo-preview)::after,
-.hex-cell:is(.is-reachable, .is-facing-option, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible)::after {
+.hex-cell:is(.is-unit-selected, .is-route, .is-torpedo-preview)::after,
+.hex-cell:is(.is-reachable, .is-attackable, .is-torpedoable, .is-placement):is(:hover, :focus-visible)::after {
   clip-path: polygon(evenodd, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%, 25% 0,
     34px 4px, 4.6px 50%, 34px 108px, 94px 108px, 123.4px 50%, 94px 4px, 34px 4px);
 }
@@ -2919,6 +2915,24 @@ p {
 }
 .combat-confirmation button[value="confirm"] { border-color: var(--gold); color: var(--gold); }
 .combat-confirmation button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.arrival-heading {
+  position: fixed;
+  inset: auto 0 18px;
+  margin: 0 auto;
+}
+
+.arrival-heading::backdrop { background: rgba(3, 13, 23, 0.35); }
+
+.arrival-heading label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ink);
+  font: 600 14px var(--sans);
+}
+
+.arrival-heading output { font-variant-numeric: tabular-nums; }
+.arrival-heading input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--gold); }
+
 .combat-log-heading { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .combat-log-heading h2 { margin: 0; color: var(--ink); font: 600 15px var(--serif); }
 .combat-log-heading button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 20px; }

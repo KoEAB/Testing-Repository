@@ -21,11 +21,11 @@
       if (ship.team === team) {
         if (ship.health > 0) {
           // Never copy lastSalvo, damage sources or other references to the world.
-          const { id, code, column, row, heading, health, maxHealth, movementRange,
+          const { id, code, column, row, heading, health, maxHealth, movementRange, turnLimit,
             gunRange, shellCount, shellType, alphaDamage, heAlphaDamage, mainGunCaliberMm,
             apShellVelocity, heShellVelocity, accuracyProfile, concealmentRange,
             torpedoRange, torpedoCount, torpedoTravelN, moved } = ship;
-          fleet.push({ id, code, column, row, heading, health, maxHealth, movementRange,
+          fleet.push({ id, code, column, row, heading, health, maxHealth, movementRange, turnLimit,
             gunRange, shellCount, shellType, alphaDamage, heAlphaDamage, mainGunCaliberMm,
             apShellVelocity, heShellVelocity, accuracyProfile, concealmentRange,
             torpedoRange, torpedoCount, torpedoTravelN, moved, team,
@@ -51,7 +51,7 @@
   }
 
   function createCommander(board, objective = elimination) {
-    const { distance, center, neighbors, water, clear, reachable, estimate, aim, spreads } = board;
+    const { distance, center, neighbors, water, clear, reachable, estimate, spreads } = board;
     const memory = new Map();
     const patrol = new Map();
     const key = cell => cell.column + "," + cell.row;
@@ -104,9 +104,8 @@
       const exposed = view.contacts.some(enemy => distance(cell, enemy) <= ship.concealmentRange);
       // Keep a scout in the band where it spots larger ships without being seen.
       let risk = ship.code === "DD" && exposed ? 54 : 0;
-      const origin = center(ship), destination = center(cell);
-      const heading = cell === ship ? ship.heading * Math.PI / 180 :
-        Math.atan2(destination.y - origin.y, destination.x - origin.x);
+      const destination = center(cell);
+      const heading = (cell.heading ?? ship.heading) * Math.PI / 180;
       for (const threat of view.threats) {
         const range = distance(cell, threat);
         risk += Math.max(0, 5 - range) * 40;
@@ -136,6 +135,7 @@
       for (const target of view.contacts) {
         if (distance(cell, target) > ship.gunRange || !clear(cell, target)) continue;
         const damage = estimate(ship, cell, target, ammo);
+        if (damage <= 0) continue;
         const kill = Math.min(1, damage / target.health);
         const score = (Math.min(target.health, damage) + 95 * kill) * objective.targetValue(target, view);
         if (!best || score > best.score) best = { target, score };
@@ -146,9 +146,14 @@
     function move(ship, view) {
       const route = view.contacts.length ? [] : searchRoute(ship, view);
       const goal = route[Math.min(ship.movementRange, route.length) - 1];
+      const courseValue = (cell, destination) => {
+        const from = center(cell), to = center(destination);
+        const bearing = Math.atan2(to.y - from.y, to.x - from.x);
+        return Math.cos(bearing - (cell.heading ?? ship.heading) * Math.PI / 180);
+      };
       const score = cell => {
         let value = objective.positionValue(cell, ship, view) - danger(ship, cell, view);
-        if (goal) value -= 8 * distance(cell, goal);
+        if (goal) value += 28 * courseValue(cell, goal) - 8 * distance(cell, goal);
         if (view.contacts.length) {
           const range = Math.min(...view.contacts.map(target => distance(cell, target)));
           const attack = shot(ship, cell, view);
@@ -159,7 +164,10 @@
             if (inSight && !otherSpotter) value += 30;
           }
           if (ship.ready) value += attack?.score || 0;
-          if (!attack) value -= 6 * range;
+          if (!attack) {
+            const contact = view.contacts.reduce((closest, enemy) => distance(cell, enemy) < distance(cell, closest) ? enemy : closest);
+            value += 18 * courseValue(cell, contact) - 6 * range;
+          }
           else if (!ship.ready) value += 8;
           if (ship.tubes && range <= ship.torpedoRange / ship.torpedoTravelN) value += 22;
           if (attack && range < ship.concealmentRange && !ship.ready) value += range;
@@ -167,7 +175,7 @@
         }
         return value;
       };
-      let best = ship, value = score(ship);
+      let best = ship, value = view.contacts.length ? score(ship) : -Infinity;
       for (const cell of reachable(ship, [...view.fleet, ...view.contacts])) {
         const candidate = score(cell);
         if (candidate > value + 0.01) {
@@ -204,7 +212,7 @@
         }
         if (attack) {
           if (ship.boost) return { id, skill: "main-battery-reload-booster" };
-          return { id, fire: attack.target, face: aim(ship, attack.target, view.contacts) };
+          return { id, fire: attack.target };
         }
         if (ship.tubes && view.contacts.length) {
           const launch = spreads(ship, view);

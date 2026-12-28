@@ -52,6 +52,50 @@
     ship.fires = ship.health > 0 ? ship.fires.filter((fire) => fire.ticksRemaining > 0) : [];
   }
 
+  function turnAngle(from, to) {
+    return ((to - from) % 360 + 540) % 360 - 180;
+  }
+
+  // Each leg spends both distance and the turn required to enter it. Keep
+  // alternative arrival bearings so the next leg can use a gentler route.
+  function planCourses(ship, candidates, { distance, bearing, isClear }) {
+    const keyOf = cell => `${cell.column},${cell.row}`;
+    const origin = { cell: ship, path: [], heading: ship.heading, remaining: ship.turnLimit, distance: 0 };
+    const buckets = Array.from({ length: ship.movementRange + 1 }, () => new Map());
+    const courses = new Map();
+    buckets[0].set(keyOf(ship), origin);
+
+    for (const bucket of buckets) {
+      for (const course of bucket.values()) {
+        for (const cell of candidates) {
+          const length = distance(course.cell, cell);
+          const traveled = course.distance + length;
+          if (!length || traveled > ship.movementRange) continue;
+          const heading = bearing(course.cell, cell);
+          const remaining = course.remaining - Math.abs(turnAngle(course.heading, heading));
+          if (remaining < -1e-6) continue;
+          const key = keyOf(cell);
+          const stateKey = `${key}@${heading.toFixed(6)}`;
+          if ((buckets[traveled].get(stateKey)?.remaining ?? -Infinity) >= remaining ||
+              !isClear(course.cell, cell)) continue;
+          const option = { cell, heading, distance: traveled, remaining: Math.max(0, remaining), path: [...course.path, key] };
+          buckets[traveled].set(stateKey, option);
+          const previous = courses.get(key);
+          if (!previous || option.remaining > previous.remaining + 1e-6 ||
+              (Math.abs(option.remaining - previous.remaining) < 1e-6 && option.distance < previous.distance)) {
+            courses.set(key, option);
+          }
+        }
+      }
+    }
+    return courses;
+  }
+
+  function torpedoBearingAllowed(code, heading, bearing) {
+    const angle = Math.abs(turnAngle(heading, bearing));
+    return code === "SS" || code === "SSV" ? angle <= 45 : angle >= 45 && angle <= 135;
+  }
+
   function createCombatRules(unitTypes) {
     const typeByCode = new Map(unitTypes.map((type) => [type.code, type]));
     const sizeOf = (code) => typeByCode.get(code)?.size ?? 3;
@@ -184,7 +228,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
-  const api = { createCombatRules, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
+  const api = { createCombatRules, turnAngle, planCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);
