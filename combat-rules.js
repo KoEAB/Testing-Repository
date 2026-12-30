@@ -66,7 +66,7 @@
 
   // Each leg spends both distance and the turn required to enter it. Keep
   // alternative arrival bearings so the next leg can use a gentler route.
-  function planCourses(ship, candidates, { distance, bearing, isClear }) {
+  function planCourses(ship, candidates, { distance, bearing, isClear, canEnd = () => true }) {
     const keyOf = cell => `${cell.column},${cell.row}`;
     const origin = { cell: ship, path: [], heading: ship.heading, remaining: ship.travelTurnAngle / 2, distance: 0 };
     const buckets = Array.from({ length: ship.movementRange + 1 }, () => new Map());
@@ -88,6 +88,7 @@
               !isClear(course.cell, cell)) continue;
           const option = { cell, heading, distance: traveled, remaining: Math.max(0, remaining), path: [...course.path, key] };
           buckets[traveled].set(stateKey, option);
+          if (!canEnd(cell)) continue;
           const previous = courses.get(key);
           if (!previous || option.remaining > previous.remaining + 1e-6 ||
               (Math.abs(option.remaining - previous.remaining) < 1e-6 && option.distance < previous.distance)) {
@@ -110,7 +111,7 @@
     [[1, 0], [1, 1], [0, 2], [-1, 3]]    // 3 → 12 → 13 → 29
   ];
 
-  function planFullRudderCourses(ship, { center, cellAt, isClear }) {
+  function planNewOrleansRudderCourses(ship, { center, cellAt, isClear, canEnd }) {
     const origin = center(ship);
     const rotation = ((Math.round(ship.heading / 60) % 6) + 6) % 6;
     const east = center({ column: ship.column + 2, row: ship.row });
@@ -128,6 +129,7 @@
           return { column, row };
         });
         const cell = cells.at(-1);
+        if (!canEnd(cell)) continue;
         const points = [origin, ...cells.map(center)];
         const curve = [{ ...origin, heading: ship.heading, distance: 0 }];
         for (let i = 1; i < points.length; i++) {
@@ -140,17 +142,72 @@
           const handle = tight ? columnStep * 1.05 : Math.hypot(to.x - from.x, to.y - from.y) / 3;
           appendRudderSegment(curve, from, to, start, finish, handle);
         }
-        if (!curve.every(isClear)) continue;
-        const key = `${cell.column},${cell.row}`;
-        const path = [...new Set(curve.slice(1).map(point => {
-          const crossed = cellAt(point);
-          return `${crossed.column},${crossed.row}`;
-        }))].filter(crossed => crossed !== `${ship.column},${ship.row}`);
-        const { heading, distance } = curve.at(-1);
-        courses.set(key, { cell, path, heading, distance, curve });
+        if (curve.every(isClear)) addRudderCourse(courses, ship, cell, curve, cellAt);
       }
     }
     return courses;
+  }
+
+  // Maximum heading sweep and minimum turning radius, in hexes, by hull size.
+  const RUDDER_LIMITS = {
+    1: { sweep: 240, radius: 0.5 },
+    2: { sweep: 225, radius: 0.6 },
+    3: { sweep: 175, radius: 0.75 },
+    4: { sweep: 150, radius: 0.85 },
+    5: { sweep: 125, radius: 0.95 }
+  };
+
+  function planFullRudderCourses(ship, candidates, { size, center, cellAt, isClear, canEnd }) {
+    const origin = center(ship);
+    const hexStep = center({ column: ship.column, row: ship.row + 1 }).y - origin.y;
+    const limits = RUDDER_LIMITS[size];
+    const radians = Math.PI / 180;
+    const start = ship.heading * radians;
+    const cos = Math.cos(start), sin = Math.sin(start);
+    const courses = new Map();
+    for (const cell of candidates) {
+      if (!canEnd(cell)) continue;
+      const end = center(cell);
+      const dx = end.x - origin.x, dy = end.y - origin.y;
+      const forward = dx * cos + dy * sin;
+      const across = dy * cos - dx * sin;
+      // A circular arc tangent to the bow sweeps twice the chord's angle off the bow.
+      const sweep = 2 * Math.atan2(across, forward);
+      const angle = Math.abs(sweep);
+      if (angle < 1e-6 || angle > limits.sweep * radians) continue;
+      const radius = Math.hypot(dx, dy) / (2 * Math.sin(angle / 2));
+      const length = radius * angle;
+      if (radius < limits.radius * hexStep || length > ship.movementRange * hexStep) continue;
+
+      const steps = Math.ceil(length / 6);
+      const curve = Array.from({ length: steps + 1 }, (_, step) => {
+        const progress = step / steps;
+        const turn = sweep * progress;
+        const advance = radius * Math.sin(Math.abs(turn));
+        const side = Math.sign(sweep) * radius * (1 - Math.cos(turn));
+        return {
+          x: origin.x + advance * cos - side * sin,
+          y: origin.y + advance * sin + side * cos,
+          heading: ship.heading + turn / radians,
+          distance: length * progress
+        };
+      });
+      Object.assign(curve.at(-1), end);
+      if (curve.every(isClear)) addRudderCourse(courses, ship, cell, curve, cellAt);
+    }
+    return courses;
+  }
+
+  function addRudderCourse(courses, ship, cell, curve, cellAt) {
+    const origin = `${ship.column},${ship.row}`;
+    const crossed = new Set();
+    for (const point of curve) {
+      const { column, row } = cellAt(point);
+      crossed.add(`${column},${row}`);
+    }
+    crossed.delete(origin);
+    const { heading, distance } = curve.at(-1);
+    courses.set(`${cell.column},${cell.row}`, { cell, path: [...crossed], heading, distance, curve });
   }
 
   function unitVector(from, to) {
@@ -314,7 +371,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
-  const api = { createCombatRules, turnAngle, courseBearing, planCourses, planFullRudderCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
+  const api = { createCombatRules, turnAngle, courseBearing, planCourses, planFullRudderCourses, planNewOrleansRudderCourses, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

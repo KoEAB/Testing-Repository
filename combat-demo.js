@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-110",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-110",
-    hit: "images/sounds/hit.mp3?v=navy-110",
-    hit2: "images/sounds/hit-2.mp3?v=navy-110",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-110",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-110`)
+    controlClick: "images/sounds/control-click.wav?v=navy-111",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-111",
+    hit: "images/sounds/hit.mp3?v=navy-111",
+    hit2: "images/sounds/hit-2.mp3?v=navy-111",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-111",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-111`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -47,7 +47,8 @@
   // Clear the ship's rotating icon, then space the parked markers across the launch side.
   const TORPEDO_MARKER_CLEARANCE = 72;
   const TORPEDO_MARKER_SPACING = 13;
-  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, courseBearing, planCourses, planFullRudderCourses, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
+  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, courseBearing, planCourses,
+    planFullRudderCourses, planNewOrleansRudderCourses, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
   const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
   const { MIN_AP_SHELL_VELOCITY, hexDistance } = combatRules;
@@ -874,7 +875,13 @@
     return new Set(units.filter((ship) => ship.id !== exceptId && ship.health > 0).map((ship) => cellKey(ship.column, ship.row)));
   }
 
-  function navigationLegClear(from, to, occupied) {
+  function movementObstacles(ship, units) {
+    const occupied = occupiedCells(ship.id, units);
+    const enemies = occupiedCells(ship.id, units.filter(unit => unit.team !== ship.team));
+    return { occupied, enemies };
+  }
+
+  function navigationLegClear(from, to, enemies) {
     const start = cellCenter(from.column, from.row);
     const end = cellCenter(to.column, to.row);
     if (lineCrossesLand(start, end)) return false;
@@ -882,36 +889,40 @@
     for (let step = 1; step <= samples; step++) {
       const point = torpedoGeometry.interpolate(start, end, step / samples);
       const cell = torpedoGeometry.cellAt(point);
-      if (occupied.has(cellKey(cell.column, cell.row))) return false;
+      if (enemies.has(cellKey(cell.column, cell.row))) return false;
     }
     return true;
   }
 
-  function rudderPointClear(point, occupied) {
+  function rudderPointClear(point, enemies) {
     const cell = torpedoGeometry.cellAt(point);
-    return insideMap(cell) && !pointIntersectsLand(point) && !occupied.has(cellKey(cell.column, cell.row));
+    return insideMap(cell) && !pointIntersectsLand(point) && !enemies.has(cellKey(cell.column, cell.row));
   }
 
   function calculateReachable(ship, known = shipTypes.filter(unit => developerMode || visibleToTeam(unit, ship.team))) {
-    const occupied = occupiedCells(ship.id, known);
+    const { occupied, enemies } = movementObstacles(ship, known);
     const candidates = [...calculateRadius(ship, ship.movementRange)]
-      .filter(key => !landCells.has(key) && !occupied.has(key)).map(parseCellKey);
+      .filter(key => !landCells.has(key) && !enemies.has(key)).map(parseCellKey);
+    const canEnd = cell => insideMap(cell) && !occupied.has(cellKey(cell.column, cell.row));
     const checked = new Map();
     const courses = planCourses(ship, candidates, {
-      distance: hexDistance, bearing: courseBearing,
+      distance: hexDistance, bearing: courseBearing, canEnd,
       isClear(from, to) {
         const key = `${cellKey(from.column, from.row)}>${cellKey(to.column, to.row)}`;
-        if (!checked.has(key)) checked.set(key, navigationLegClear(from, to, occupied));
+        if (!checked.has(key)) checked.set(key, navigationLegClear(from, to, enemies));
         return checked.get(key);
       }
     });
-    if (ship.label === "USS New Orleans") {
-      const rudderCourses = planFullRudderCourses(ship, {
-        center: torpedoGeometry.center, cellAt: torpedoGeometry.cellAt,
-        isClear: point => rudderPointClear(point, occupied)
-      });
-      rudderCourses.forEach((course, key) => courses.set(key, course));
-    }
+    const rudderOptions = {
+      center: torpedoGeometry.center, cellAt: torpedoGeometry.cellAt, canEnd,
+      isClear: point => rudderPointClear(point, enemies),
+      size: unitTypeByCode.get(ship.code).size
+    };
+    // Prefer ordinary courses except when they use nearly all of the turn allowance.
+    const rudderCandidates = candidates.filter(cell => (courses.get(cellKey(cell.column, cell.row))?.remaining ?? 0) < 15);
+    const rudderCourses = ship.label === "USS New Orleans" ? planNewOrleansRudderCourses(ship, rudderOptions)
+      : planFullRudderCourses(ship, rudderCandidates, rudderOptions);
+    rudderCourses.forEach((course, key) => courses.set(key, course));
     return courses;
   }
 
@@ -920,21 +931,25 @@
   }
 
   function unobstructedCourse(ship, course) {
-    const occupied = occupiedCells(ship.id);
+    const { occupied, enemies } = movementObstacles(ship, shipTypes);
     if (course.curve) {
-      return course.curve.every(point => rudderPointClear(point, occupied))
+      return !occupied.has(cellKey(course.cell.column, course.cell.row)) &&
+        course.curve.every(point => rudderPointClear(point, enemies))
         ? course : { ...stationaryCourse(ship), blockedRudder: true };
     }
-    let cell = ship, heading = ship.heading;
+    let cell = ship, lastStop = stationaryCourse(ship), stopAfter = 0;
     const path = [];
     for (const key of course.path) {
       const next = parseCellKey(key);
-      if (!navigationLegClear(cell, next, occupied)) break;
-      heading = courseBearing(cell, next);
+      if (!navigationLegClear(cell, next, enemies)) break;
+      if (!occupied.has(key)) {
+        lastStop = { cell: next, heading: courseBearing(cell, next) };
+        stopAfter = path.length + 1;
+      }
       cell = next;
       path.push(key);
     }
-    return { cell, path, heading };
+    return { ...lastStop, path: path.slice(0, stopAfter) };
   }
 
   function calculateRadius(shipType, radius) {

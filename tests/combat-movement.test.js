@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCombatRules, planCourses, planFullRudderCourses, torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
+const { createCombatRules, planCourses, planFullRudderCourses, planNewOrleansRudderCourses,
+  torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
 const { createGeometry } = require("../torpedo-rules.js");
 const { hexDistance } = createCombatRules([]);
 const bearing = courseBearing;
@@ -31,6 +32,18 @@ test("a detour uses the sum of its turns within the movement allowance", () => {
   assert.ok(Math.abs(course.remaining - 5) < 1e-6);
   ship.travelTurnAngle = 58;
   assert.equal(planCourses(ship, [waypoint, finish], options).has("11,8"), false);
+});
+
+test("a friendly-occupied hex can be a waypoint without becoming a destination", () => {
+  const ship = { column: 8, row: 8, heading: 0, movementRange: 4, travelTurnAngle: 70 };
+  const ally = { column: 10, row: 8 };
+  const finish = { column: 11, row: 8 };
+  const courses = planCourses(ship, [ally, finish], {
+    distance: hexDistance, bearing, canEnd: cell => cell !== ally,
+    isClear: (from, to) => !(from === ship && to === finish)
+  });
+  assert.equal(courses.has("10,8"), false);
+  assert.deepEqual(courses.get("11,8").path, ["10,8", "11,8"]);
 });
 
 test("a destroyer can move its full range along the exact 60° departure boundary", () => {
@@ -64,7 +77,7 @@ test("a 180° travel sector includes both beam courses and excludes courses aste
 test("New Orleans has all twelve diagram destinations and follows their curved routes", () => {
   const ship = { column: 18, row: 22, heading: 0 };
   const geometry = createGeometry();
-  const courses = planFullRudderCourses(ship, { ...geometry, isClear: () => true });
+  const courses = planNewOrleansRudderCourses(ship, { ...geometry, isClear: () => true, canEnd: () => true });
   const pairs = [
     ["18,23", "18,21"], ["18,24", "18,20"], ["17,23", "17,20"],
     ["19,24", "19,19"], ["18,25", "18,19"], ["17,24", "17,19"]
@@ -97,8 +110,8 @@ test("New Orleans has all twelve diagram destinations and follows their curved r
 test("a full-rudder turn rotates with the bow and rejects a blocked intermediate hex", () => {
   const geometry = createGeometry();
   const ship = { column: 18, row: 22, heading: 180 };
-  const options = { ...geometry, isClear: () => true };
-  const courses = planFullRudderCourses(ship, options);
+  const options = { ...geometry, isClear: () => true, canEnd: () => true };
+  const courses = planNewOrleansRudderCourses(ship, options);
   const shortTurn = courses.get("18,21");
   assert.deepEqual(shortTurn.path, ["17,21", "18,21"]);
   assert.equal(shortTurn.curve[0].heading, 180);
@@ -107,7 +120,46 @@ test("a full-rudder turn rotates with the bow and rejects a blocked intermediate
     const { column, row } = geometry.cellAt(point);
     return column !== 17 || row !== 21;
   };
-  const blocked = planFullRudderCourses(ship, options);
+  const blocked = planNewOrleansRudderCourses(ship, options);
   assert.equal(blocked.has("18,21"), false);
   assert.equal(blocked.has("18,23"), true);
+});
+
+test("fleet rudder arcs travel forward from the current heading and spend movement along the whole curve", () => {
+  const geometry = createGeometry();
+  const ship = { column: 18, row: 22, heading: 0, movementRange: 3 };
+  const beam = { column: 18, row: 23 };
+  const wideTurn = { column: 19, row: 23 };
+  const plot = (size, cell) => planFullRudderCourses(ship, [cell], {
+    ...geometry, size, isClear: () => true, canEnd: () => true
+  }).get(`${cell.column},${cell.row}`);
+
+  assert.equal(plot(5, beam), undefined);
+  const battleship = plot(5, wideTurn);
+  assert(battleship);
+  assert(battleship.distance > Math.hypot(96, 168));
+  assert(battleship.distance <= 3 * 112);
+  assert.equal(battleship.curve[0].heading, 0);
+  assert.deepEqual(geometry.cellAt(battleship.curve.at(-1)), wideTurn);
+  assert(battleship.curve[1].x > battleship.curve[0].x);
+  assert(battleship.curve.every((point, index, points) =>
+    index === 0 || (point.heading > points[index - 1].heading && point.distance > points[index - 1].distance)));
+  ship.movementRange = 2;
+  assert.equal(plot(5, wideTurn), undefined);
+  assert.equal(plot(1, beam).heading, 180);
+});
+
+test("fleet rudder arcs can cross a friendly hex and reject an occupied end or blocked transit", () => {
+  const geometry = createGeometry();
+  const ship = { column: 18, row: 22, heading: 0, movementRange: 5 };
+  const end = { column: 18, row: 24 };
+  const occupied = { column: 19, row: 22 };
+  const cellKey = cell => `${cell.column},${cell.row}`;
+  const key = cellKey(occupied);
+  const options = { ...geometry, size: 2, canEnd: cell => cellKey(cell) !== key, isClear: () => true };
+  const courses = planFullRudderCourses(ship, [end, occupied], options);
+  assert.equal(courses.has(key), false);
+  assert(courses.get(cellKey(end)).path.includes(key));
+  options.isClear = point => cellKey(geometry.cellAt(point)) !== key;
+  assert.equal(planFullRudderCourses(ship, [end], options).size, 0);
 });

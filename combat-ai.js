@@ -21,11 +21,11 @@
       if (ship.team === team) {
         if (ship.health > 0) {
           // Never copy lastSalvo, damage sources or other references to the world.
-          const { id, code, column, row, heading, health, maxHealth, movementRange, travelTurnAngle, arrivalTurnLimit,
+          const { id, label, code, column, row, heading, health, maxHealth, movementRange, travelTurnAngle, arrivalTurnLimit,
             gunRange, shellCount, shellType, alphaDamage, heAlphaDamage, mainGunCaliberMm,
             apShellVelocity, heShellVelocity, accuracyProfile, concealmentRange,
             torpedoRange, torpedoCount, torpedoTravelN, moved } = ship;
-          fleet.push({ id, code, column, row, heading, health, maxHealth, movementRange, travelTurnAngle, arrivalTurnLimit,
+          fleet.push({ id, label, code, column, row, heading, health, maxHealth, movementRange, travelTurnAngle, arrivalTurnLimit,
             gunRange, shellCount, shellType, alphaDamage, heAlphaDamage, mainGunCaliberMm,
             apShellVelocity, heShellVelocity, accuracyProfile, concealmentRange,
             torpedoRange, torpedoCount, torpedoTravelN, moved, team,
