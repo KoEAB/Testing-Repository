@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-115",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-115",
-    hit: "images/sounds/hit.mp3?v=navy-115",
-    hit2: "images/sounds/hit-2.mp3?v=navy-115",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-115",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-115`)
+    controlClick: "images/sounds/control-click.wav?v=navy-116",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-116",
+    hit: "images/sounds/hit.mp3?v=navy-116",
+    hit2: "images/sounds/hit-2.mp3?v=navy-116",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-116",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-116`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -108,7 +108,6 @@
       gunRange: ship.gunRange || ATTACK_RANGE,
       gunAttacksPerTurn: ship.gunAttacksPerTurn || 1,
       gunAttacksRemaining: ship.gunAttacksPerTurn || 1,
-      returnFireSalvos: 0,
       torpedoRange: ship.torpedoRange || TORPEDO_RANGE,
       torpedoReloadDuration: ship.torpedoReloadDuration || 0,
       torpedoReloadRemaining: 0,
@@ -2002,7 +2001,6 @@
   function fireReactionSalvo(defender, attacker, groups, pendingImpacts = null) {
     setFiringSide(defender, attacker);
     if (isDestroyerDuel(attacker, defender)) {
-      defender.returnFireSalvos += 1;
       recordEvent(`${defender.label} returned fire at ${attacker.label}.`, [defender, attacker]);
     } else {
       recordEvent(`${defender.label} fired a free reaction salvo at ${attacker.label}.`, [defender, attacker]);
@@ -2645,15 +2643,6 @@
   function beginNextPhase() {
     const turnEnded = battleFlow.advance();
     if (turnEnded) restoreTurnActions();
-    for (const ship of shipTypes) {
-      if (ship.team !== battleFlow.activeTeam || ship.health <= 0 || !ship.returnFireSalvos) continue;
-      const spent = ship.returnFireSalvos;
-      skillRules.syncSalvoAllowance(ship);
-      ship.gunAttacksSpentThisTurn += spent;
-      ship.returnFireSalvos = 0;
-      skillRules.syncSalvoAllowance(ship);
-      recordEvent(`${ship.label} spent ${spent} salvo${spent === 1 ? "" : "s"} on return fire.`, [], [ship.team]);
-    }
     return turnEnded;
   }
 

@@ -1,6 +1,6 @@
 # Naval Command warship selection
 
-[Play Naval Command in Home Port](https://koeab.github.io/Testing-Repository/lobby.html?v=navy-115)
+[Play Naval Command in Home Port](https://koeab.github.io/Testing-Repository/lobby.html?v=navy-116)
 
 A responsive, framework-free browser game shell with a title screen, Home Port lobby, section navigation, four selectable combat maps with square footprints, a separate concealment demo, and a 96-slot Shipyard containing 92 historical warship records, four reserve slots, type-and-rarity filters, and switchable portraits.
 
@@ -12,7 +12,7 @@ Terms supplied in square brackets are literal game terms. A turn contains both p
 
 Torpedoes select a maximum-range hex; hovering previews the selected red hex and its two adjacent range-limit hexes, including at ring bends. The actual spread ends inside those same three hexes, and the reaction-fire sector follows all three. A spotted DD or DE receives one reaction salvo from each eligible enemy gunship inside the launch sector. The reacting ship needs loaded guns, range, line of fire, and turrets bearing. The usual free reaction fires before the tubes launch and can sink the launcher. When both ships are DDs, the reply fires against an already committed spread, which keeps traveling if the launcher sinks.
 
-A DD can return one salvo for each eligible incoming DD gun salvo, including every salvo in an E sequence. Both sides fire before either salvo's damage is applied, and the sequence ends when either ship sinks. Return fire uses the defender's loaded ammo and existing heading. Each DD-versus-DD reply spends one salvo from the defender's next action phase. The available salvo count can fall to zero, and there is no cap on eligible replies.
+A DD can return one salvo for each eligible incoming DD gun salvo, including every salvo in an E sequence. Both sides fire before either salvo's damage is applied, and the sequence ends when either ship sinks. Return fire uses the defender's loaded ammo and existing heading. All reaction shots are free and leave the ship's regular salvo allowance available. There is no cap on eligible DD-versus-DD replies.
 
 Torpedoes that miss a visible ship show a rising **Miss** popup at that ship when the encounter occurs. Hits show the damage actually dealt, using the gun-damage popup animation. Multiple popups are offset to remain readable, and misses do not reroll or repeat at the next waypoint for a stationary target.
 
