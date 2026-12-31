@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-112",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-112",
-    hit: "images/sounds/hit.mp3?v=navy-112",
-    hit2: "images/sounds/hit-2.mp3?v=navy-112",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-112",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-112`)
+    controlClick: "images/sounds/control-click.wav?v=navy-113",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-113",
+    hit: "images/sounds/hit.mp3?v=navy-113",
+    hit2: "images/sounds/hit-2.mp3?v=navy-113",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-113",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-113`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -48,7 +48,7 @@
   const TORPEDO_MARKER_CLEARANCE = 72;
   const TORPEDO_MARKER_SPACING = 13;
   const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, courseBearing, traceHexLeg,
-    planCourses, planTurnedCourses, planNewOrleansTurns, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
+    planCourses, planTurnedCourses, planNewOrleansTurns, buildTravelFrames, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
   const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
   const { MIN_AP_SHELL_VELOCITY, hexDistance } = combatRules;
@@ -1410,10 +1410,6 @@
     if (!selectedUnit || isAnimating) return;
     if (mode === "torpedo") previewTorpedoSpread(key);
     else if (gunRangeOpen()) updateTurretIndicators(attackCells.has(key) ? key : null);
-    else if (mode === "move" && reachableState?.has(key)) {
-      const course = reachableState.get(key);
-      setShipHeading(selectedUnit, course.turned ? selectedUnit.heading : course.heading, false);
-    }
   }
 
   function handleTileRightClick(event, key) {
@@ -1687,18 +1683,8 @@
       setShipHeading(ship, course.heading);
       return;
     }
-    const frames = [{ ...cellCenter(ship.column, ship.row), heading: ship.heading, distance: 0 }];
-    for (const [index, step] of course.path.entries()) {
-      const center = cellCenter(step.column, step.row);
-      const previous = frames.at(-1);
-      const nextHeading = course.path[index + 1]?.heading ?? step.heading;
-      const facing = step.heading + turnAngle(step.heading, nextHeading) / 2;
-      frames.push({
-        ...center,
-        heading: previous.heading + turnAngle(previous.heading, facing),
-        distance: previous.distance + Math.hypot(center.x - previous.x, center.y - previous.y)
-      });
-    }
+    const centers = [ship, ...course.path].map(cell => cellCenter(cell.column, cell.row));
+    const frames = buildTravelFrames(centers, ship.heading, course.heading);
     const distance = frames.at(-1).distance;
     const options = { duration: Math.max(150, distance * (course.turned ? 2.1 : 1.05)), fill: "forwards" };
     const movement = marker.animate(frames.map(point => ({
@@ -1706,7 +1692,7 @@
     })), options);
     const icon = marker.querySelector(".map-unit-icon");
     const rotation = icon.animate(frames.map(point => ({
-      transform: `rotate(${point.heading}deg)`, offset: point.distance / distance, easing: "ease-in-out"
+      transform: `rotate(${point.heading}deg)`, offset: point.distance / distance
     })), options);
     movement.startTime = rotation.startTime = document.timeline.currentTime;
     await movement.finished;

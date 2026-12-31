@@ -201,6 +201,95 @@
     return courses;
   }
 
+  const interpolatePoint = (from, to, fraction) => ({
+    x: from.x + (to.x - from.x) * fraction,
+    y: from.y + (to.y - from.y) * fraction
+  });
+
+  const offsetPoint = (point, heading, distance) => {
+    const radians = heading * Math.PI / 180;
+    return { x: point.x + Math.cos(radians) * distance, y: point.y + Math.sin(radians) * distance };
+  };
+
+  const pointBearing = (from, to) => Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+  const pointDistance = (from, to) => Math.hypot(to.x - from.x, to.y - from.y);
+
+  function appendTravelFrame(frames, point, heading) {
+    const previous = frames.at(-1);
+    frames.push({
+      ...point,
+      heading: previous.heading + turnAngle(previous.heading, heading),
+      distance: previous.distance + pointDistance(previous, point)
+    });
+  }
+
+  function appendTravelCurve(frames, from, first, second, to) {
+    const steps = Math.ceil((pointDistance(from, first) + pointDistance(first, second) + pointDistance(second, to)) / 4);
+    for (let step = 1; step <= steps; step++) {
+      const fraction = step / steps;
+      const a = interpolatePoint(from, first, fraction);
+      const b = interpolatePoint(first, second, fraction);
+      const c = interpolatePoint(second, to, fraction);
+      const tangentFrom = interpolatePoint(a, b, fraction);
+      const tangentTo = interpolatePoint(b, c, fraction);
+      appendTravelFrame(frames, interpolatePoint(tangentFrom, tangentTo, fraction), pointBearing(tangentFrom, tangentTo));
+    }
+  }
+
+  function buildTravelFrames(centers, departureHeading, arrivalHeading) {
+    // Keep the curved portion within its hex. The middle of each leg still
+    // crosses the shared edge between the same two neighboring hexes.
+    const trim = 0.42;
+    const legs = centers.slice(1).map((to, index) => {
+      const from = centers[index];
+      return {
+        heading: pointBearing(from, to),
+        nearStart: interpolatePoint(from, to, trim),
+        nearEnd: interpolatePoint(to, from, trim),
+        handle: pointDistance(from, to) * trim / 3
+      };
+    });
+    const start = centers[0];
+    const finish = centers.at(-1);
+    const firstLeg = legs[0];
+    const lastLeg = legs.at(-1);
+    const frames = [{ ...start, heading: departureHeading, distance: 0 }];
+    const differs = (a, b) => Math.abs(turnAngle(a, b)) > 1e-6;
+
+    if (differs(departureHeading, firstLeg.heading)) {
+      appendTravelCurve(frames, start,
+        offsetPoint(start, departureHeading, firstLeg.handle),
+        offsetPoint(firstLeg.nearStart, firstLeg.heading, -firstLeg.handle), firstLeg.nearStart);
+    }
+
+    for (let index = 1; index < legs.length; index++) {
+      const incoming = legs[index - 1];
+      const outgoing = legs[index];
+      const corner = centers[index];
+      const turn = turnAngle(incoming.heading, outgoing.heading);
+      if (Math.abs(turn) > 1e-6) {
+        // A circular fillet keeps the heading change even through a sharp bend.
+        const handleRatio = (2 / 3) * (1 - Math.tan(turn * Math.PI / 720) ** 2);
+        appendTravelFrame(frames, incoming.nearEnd, incoming.heading);
+        appendTravelCurve(frames, incoming.nearEnd,
+          interpolatePoint(incoming.nearEnd, corner, handleRatio),
+          interpolatePoint(outgoing.nearStart, corner, handleRatio), outgoing.nearStart);
+      } else {
+        appendTravelFrame(frames, corner, incoming.heading);
+      }
+    }
+
+    if (differs(lastLeg.heading, arrivalHeading)) {
+      appendTravelFrame(frames, lastLeg.nearEnd, lastLeg.heading);
+      appendTravelCurve(frames, lastLeg.nearEnd,
+        offsetPoint(lastLeg.nearEnd, lastLeg.heading, lastLeg.handle),
+        offsetPoint(finish, arrivalHeading, -lastLeg.handle), finish);
+    } else {
+      appendTravelFrame(frames, finish, arrivalHeading);
+    }
+    return frames;
+  }
+
   function torpedoBearingAllowed(code, heading, bearing) {
     const angle = Math.abs(turnAngle(heading, bearing));
     return code === "SS" || code === "SSV" ? angle <= 45 : angle >= 45 && angle <= 135;
@@ -338,7 +427,8 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
-  const api = { createCombatRules, turnAngle, courseBearing, traceHexLeg, planCourses, planTurnedCourses, planNewOrleansTurns, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
+  const api = { createCombatRules, turnAngle, courseBearing, traceHexLeg, planCourses, planTurnedCourses, planNewOrleansTurns,
+    buildTravelFrames, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

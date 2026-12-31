@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCombatRules, traceHexLeg, planCourses, planTurnedCourses, planNewOrleansTurns,
+const { createCombatRules, traceHexLeg, planCourses, planTurnedCourses, planNewOrleansTurns, buildTravelFrames,
   torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
 const { createGeometry } = require("../torpedo-rules.js");
 const { hexDistance } = createCombatRules([]);
@@ -191,4 +191,42 @@ test("turned travel allows friendly transit and rejects an occupied destination 
   assert.deepEqual(courses.get("18,24").path.map(keyOf), ["19,22", "19,23", "18,24"]);
   options.canTransit = cell => keyOf(cell) !== "19,22";
   assert.equal(planTurnedCourses(ship, options).has("18,24"), false);
+});
+
+test("the ship holds its heading on the straight part of an animated route", () => {
+  const centers = [{ x: 0, y: 0 }, { x: 112, y: 0 }, { x: 224, y: 0 }];
+  const frames = buildTravelFrames(centers, -30, 30);
+  assert.equal(frames[0].heading, -30);
+  assert.ok(Math.abs(frames.at(-1).heading - 30) < 1e-6);
+  const straight = frames.filter(point => point.x >= 46 && point.x <= 178);
+  assert.ok(straight.length >= 3);
+  for (const point of straight) {
+    assert.equal(point.y, 0);
+    assert.ok(Math.abs(point.heading) < 1e-6);
+  }
+});
+
+test("rounded turns follow the planned hex chain with the bow aligned to the path", () => {
+  // The two-step New Orleans route has a particularly sharp bend.
+  const cells = [{ column: 18, row: 22 }, { column: 19, row: 22 }, { column: 18, row: 23 }];
+  const centers = cells.map(geometry.center);
+  const frames = buildTravelFrames(centers, 0, 150);
+  assert.deepEqual({ x: frames[0].x, y: frames[0].y }, centers[0]);
+  assert.deepEqual({ x: frames.at(-1).x, y: frames.at(-1).y }, centers.at(-1));
+  assert.ok(frames.length > centers.length);
+
+  const visited = [keyOf(cells[0])];
+  for (let index = 1; index < frames.length; index++) {
+    const before = frames[index - 1], after = frames[index];
+    assert.ok(after.distance > before.distance);
+    const course = Math.atan2(after.y - before.y, after.x - before.x) * 180 / Math.PI;
+    const change = turnAngle(before.heading, after.heading);
+    assert.ok(Math.abs(turnAngle(before.heading + change / 2, course)) < 1);
+    for (const fraction of [0.25, 0.5, 0.75, 1]) {
+      const position = geometry.interpolate(before, after, fraction);
+      const key = keyOf(geometry.cellAt(position));
+      if (key !== visited.at(-1)) visited.push(key);
+    }
+  }
+  assert.deepEqual(visited, cells.map(keyOf));
 });
