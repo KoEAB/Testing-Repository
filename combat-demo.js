@@ -14,12 +14,12 @@
   };
   const TRAINING_MAP = { name: "Training Waters", kilometers: 48, columns: 56, rows: 48, land: "#56664b", sea: "#0b344a" };
   const SOUND_PATHS = {
-    controlClick: "images/sounds/control-click.wav?v=navy-113",
-    enterMatch: "images/sounds/enter-match.mp3?v=navy-113",
-    hit: "images/sounds/hit.mp3?v=navy-113",
-    hit2: "images/sounds/hit-2.mp3?v=navy-113",
-    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-113",
-    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-113`)
+    controlClick: "images/sounds/control-click.wav?v=navy-114",
+    enterMatch: "images/sounds/enter-match.mp3?v=navy-114",
+    hit: "images/sounds/hit.mp3?v=navy-114",
+    hit2: "images/sounds/hit-2.mp3?v=navy-114",
+    enemyDestroyed: "images/sounds/enemy-destroyed.mp3?v=navy-114",
+    reloaded: [1, 2, 3].map((number) => `images/sounds/reloaded-${number}.mp3?v=navy-114`)
   };
   let activeMap = trainingBattle ? TRAINING_MAP : MAPS["northern-lights"];
   let COLUMNS = activeMap.columns;
@@ -47,7 +47,7 @@
   // Clear the ship's rotating icon, then space the parked markers across the launch side.
   const TORPEDO_MARKER_CLEARANCE = 72;
   const TORPEDO_MARKER_SPACING = 13;
-  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, courseBearing, traceHexLeg,
+  const { createCombatRules, FIRE_ZONES, startSalvoFires, tickFires, turnAngle, courseBearing, traceHexLeg, markStraightLeg,
     planCourses, planTurnedCourses, planNewOrleansTurns, buildTravelFrames, torpedoBearingAllowed } = window.NAVAL_COMBAT_RULES;
   const combatRules = createCombatRules(window.NAVAL_UNIT_TYPES);
   const skillRules = window.NAVAL_COMBAT_SKILLS;
@@ -886,12 +886,19 @@
     return insideMap(cell) && !landCells.has(key) && !enemies.has(key);
   }
 
+  function movementGeometry(enemies) {
+    return {
+      center: torpedoGeometry.center, cellAt: torpedoGeometry.cellAt, distance: hexDistance,
+      canTransit: cell => navigableCell(cell, enemies)
+    };
+  }
+
   function calculateReachable(ship, known = shipTypes.filter(unit => developerMode || visibleToTeam(unit, ship.team))) {
     const { occupied, enemies } = movementObstacles(ship, known);
-    const canTransit = cell => navigableCell(cell, enemies);
+    const geometry = movementGeometry(enemies);
+    const { canTransit } = geometry;
     const canEnd = cell => !occupied.has(cellKey(cell.column, cell.row));
     const candidates = [...calculateRadius(ship, ship.movementRange)].map(parseCellKey).filter(canTransit);
-    const geometry = { center: torpedoGeometry.center, cellAt: torpedoGeometry.cellAt, distance: hexDistance, canTransit };
     const checked = new Map();
     const courses = planCourses(ship, candidates, {
       distance: hexDistance, bearing: courseBearing, canEnd,
@@ -924,17 +931,35 @@
 
   function unobstructedCourse(ship, course) {
     const { occupied, enemies } = movementObstacles(ship, shipTypes);
-    let previous = ship, lastStop = -1;
-    for (const [index, step] of course.path.entries()) {
-      if (hexDistance(previous, step) !== 1 || !navigableCell(step, enemies)) break;
-      if (!occupied.has(cellKey(step.column, step.row))) lastStop = index;
-      previous = step;
+    if (course.turned) {
+      const clear = course.path.every((cell, index) =>
+        hexDistance(course.path[index - 1] ?? ship, cell) === 1 && navigableCell(cell, enemies));
+      return clear && !occupied.has(cellKey(course.cell.column, course.cell.row))
+        ? course : { ...stationaryCourse(ship), blockedTurn: true };
     }
-    if (lastStop === course.path.length - 1) return course;
-    if (course.turned) return { ...stationaryCourse(ship), blockedTurn: true };
-    if (lastStop === -1) return stationaryCourse(ship);
-    const cell = course.path[lastStop];
-    return { cell, heading: cell.heading, distance: lastStop + 1, path: course.path.slice(0, lastStop + 1) };
+    const geometry = movementGeometry(enemies);
+    const completedLegs = [];
+    let from = ship;
+    let lastStop = stationaryCourse(ship);
+    for (const step of course.path) {
+      const trace = traceHexLeg(from, step, hexDistance(from, step), geometry);
+      if (!trace) {
+        if (step.legEnd) break;
+        continue;
+      }
+      const heading = step.legEnd ? step.heading : courseBearing(from, step);
+      const leg = markStraightLeg(trace, heading);
+      // A confirmed leg can pass an ally. A fallback stop must be empty.
+      if (!occupied.has(cellKey(step.column, step.row))) {
+        const path = [...completedLegs, ...leg];
+        lastStop = { cell: step, heading, distance: path.length, path };
+      }
+      if (step.legEnd) {
+        completedLegs.push(...leg);
+        from = step;
+      }
+    }
+    return lastStop;
   }
 
   function calculateRadius(shipType, radius) {
@@ -1683,8 +1708,9 @@
       setShipHeading(ship, course.heading);
       return;
     }
-    const centers = [ship, ...course.path].map(cell => cellCenter(cell.column, cell.row));
-    const frames = buildTravelFrames(centers, ship.heading, course.heading);
+    const waypoints = course.turned ? course.path : course.path.filter(step => step.legEnd);
+    const centers = [ship, ...waypoints].map(cell => cellCenter(cell.column, cell.row));
+    const frames = buildTravelFrames(centers, ship.heading, course.heading, HEX_HEIGHT);
     const distance = frames.at(-1).distance;
     const options = { duration: Math.max(150, distance * (course.turned ? 2.1 : 1.05)), fill: "forwards" };
     const movement = marker.animate(frames.map(point => ({

@@ -52,6 +52,7 @@ test("a detour uses the sum of its turns within the movement allowance", () => {
   const course = planCourses(ship, [waypoint, finish], options).get("11,8");
   assertHexChain(ship, course);
   assert.deepEqual(course.path.slice(-2).map(keyOf), ["10,8", "11,8"]);
+  assert.deepEqual(course.path.filter(step => step.legEnd).map(keyOf), ["10,8", "11,8"]);
   assert.equal(course.distance, 3);
   assert.ok(Math.abs(course.remaining - 5) < 1e-6);
   ship.travelTurnAngle = 58;
@@ -99,14 +100,28 @@ test("a 180° travel sector includes both beam courses and excludes courses aste
   assert.equal(courses.get("17,30").heading, 90);
 });
 
-test("an ordinary leg along a hex boundary takes one of the two actual tiles", () => {
-  const from = { column: 18, row: 22 };
+test("a straight leg can sail along a shared edge without visiting either adjacent center", () => {
+  const from = { column: 18, row: 22, heading: 0, movementRange: 2, travelTurnAngle: 90 };
   const to = { column: 20, row: 22 };
   const path = traceLeg(from, to, 2, cell => keyOf(cell) !== "19,22");
   assert.deepEqual(path.map(keyOf), ["19,21", "20,22"]);
   const otherSide = traceLeg(from, to, 2, cell => keyOf(cell) !== "19,21");
   assert.deepEqual(otherSide.map(keyOf), ["19,22", "20,22"]);
   assert.equal(traceLeg(from, to, 2, cell => cell.column !== 19), null);
+
+  const course = planCourses(from, [to], { distance: hexDistance, bearing, traceLeg }).get("20,22");
+  assert.equal(course.distance, 2);
+  const waypoints = course.path.filter(step => step.legEnd);
+  assert.deepEqual(waypoints.map(keyOf), ["20,22"]);
+  const frames = buildTravelFrames([from, ...waypoints].map(geometry.center), from.heading, course.heading);
+  assert.deepEqual(frames.map(({ x, y }) => ({ x, y })), [geometry.center(from), geometry.center(to)]);
+});
+
+test("a straight leg is blocked by a hex clipped between range samples", () => {
+  const from = { column: 18, row: 22 };
+  const to = { column: 12, row: 20 };
+  assert.ok(traceLeg(from, to, 6));
+  assert.equal(traceLeg(from, to, 6, cell => keyOf(cell) !== "15,20"), null);
 });
 
 test("New Orleans reaches all twelve diagram destinations through their mirrored hex chains", () => {
@@ -204,6 +219,13 @@ test("the ship holds its heading on the straight part of an animated route", () 
     assert.equal(point.y, 0);
     assert.ok(Math.abs(point.heading) < 1e-6);
   }
+});
+
+test("long straight legs round the corner only inside the waypoint hex", () => {
+  const frames = buildTravelFrames([{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 400 }], 0, 90, 112);
+  const curve = frames.filter(point => point.x < 400 && point.y > 0);
+  assert.ok(curve.length > 1);
+  assert.ok(curve.every(point => point.x > 352 && point.y < 48));
 });
 
 test("rounded turns follow the planned hex chain with the bow aligned to the path", () => {

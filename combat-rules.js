@@ -66,30 +66,41 @@
 
   const keyOf = cell => `${cell.column},${cell.row}`;
 
-  // Trace the nearest hex centers along a leg. At ties, try both sides of
-  // the grid line so a blocked tile on one side can be avoided.
+  // Keep a hex trace for range and route highlights, and check the actual
+  // line as well. A line on a shared edge can use either clear side.
   function traceHexLeg(from, to, length, { distance, center, cellAt, canTransit }) {
     const start = center(from);
     const end = center(to);
     const dx = end.x - start.x, dy = end.y - start.y;
     const nudge = 0.001 / Math.hypot(dx, dy);
+    const cellAlongLine = (fraction, side) => cellAt({
+      x: start.x + dx * fraction - dy * nudge * side,
+      y: start.y + dy * fraction + dx * nudge * side
+    });
     for (const side of [1, -1]) {
       const path = [];
       let previous = from;
       for (let step = 1; step <= length; step++) {
-        const fraction = step / length;
-        const cell = step === length ? to : cellAt({
-          x: start.x + dx * fraction - dy * nudge * side,
-          y: start.y + dy * fraction + dx * nudge * side
-        });
+        const cell = step === length ? to : cellAlongLine(step / length, side);
         if (distance(previous, cell) !== 1 || !canTransit(cell)) break;
         path.push(cell);
         previous = cell;
       }
-      if (path.length === length) return path;
+      if (path.length !== length) continue;
+      // A long line can clip a hex between two of the range-trace samples.
+      const samples = length * 32;
+      for (let step = 1; length > 1 && step < samples; step++) {
+        const fraction = step / samples;
+        if (!canTransit(cellAlongLine(fraction, side)) && !canTransit(cellAlongLine(fraction, -side))) return null;
+      }
+      return path;
     }
     return null;
   }
+
+  const markStraightLeg = (path, heading) => path.map((step, index) => ({
+    ...step, heading, legEnd: index === path.length - 1
+  }));
 
   // Each leg spends both distance and the turn required to enter it. Keep
   // alternative arrival bearings so the next leg can use a gentler route.
@@ -113,7 +124,7 @@
           if ((buckets[traveled].get(stateKey)?.remaining ?? -Infinity) >= remaining) continue;
           const leg = traceLeg(course.cell, cell, length);
           if (!leg) continue;
-          const path = [...course.path, ...leg.map(step => ({ ...step, heading }))];
+          const path = [...course.path, ...markStraightLeg(leg, heading)];
           const option = { cell, heading, distance: traveled, remaining: Math.max(0, remaining), path };
           buckets[traveled].set(stateKey, option);
           if (!canEnd(cell)) continue;
@@ -236,17 +247,19 @@
     }
   }
 
-  function buildTravelFrames(centers, departureHeading, arrivalHeading) {
-    // Keep the curved portion within its hex. The middle of each leg still
-    // crosses the shared edge between the same two neighboring hexes.
-    const trim = 0.42;
+  function buildTravelFrames(centers, departureHeading, arrivalHeading, hexStep = Infinity) {
+    // Bound each rounded bend to its waypoint hex, even when a straight
+    // leg spans several hexes.
     const legs = centers.slice(1).map((to, index) => {
       const from = centers[index];
+      const length = pointDistance(from, to);
+      const cut = 0.42 * Math.min(length, hexStep);
+      const trim = cut / length;
       return {
         heading: pointBearing(from, to),
         nearStart: interpolatePoint(from, to, trim),
         nearEnd: interpolatePoint(to, from, trim),
-        handle: pointDistance(from, to) * trim / 3
+        handle: cut / 3
       };
     });
     const start = centers[0];
@@ -427,7 +440,7 @@
     return { MIN_AP_SHELL_VELOCITY, hexDistance, isDetected, applyHullDamage, calculateMissChance, expectedShellDamage, resolveSalvo };
   }
 
-  const api = { createCombatRules, turnAngle, courseBearing, traceHexLeg, planCourses, planTurnedCourses, planNewOrleansTurns,
+  const api = { createCombatRules, turnAngle, courseBearing, traceHexLeg, markStraightLeg, planCourses, planTurnedCourses, planNewOrleansTurns,
     buildTravelFrames, torpedoBearingAllowed, FIRE_ZONES, heFireChance, blocksNegativeStatus, startSalvoFires, tickFires };
   root.NAVAL_COMBAT_RULES = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
