@@ -1,18 +1,41 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createCombatRules, planCourses, planFullRudderCourses, planNewOrleansRudderCourses,
+const { createCombatRules, traceHexLeg, planCourses, planTurnedCourses, planNewOrleansTurns,
   torpedoBearingAllowed, turnAngle, courseBearing } = require("../combat-rules.js");
 const { createGeometry } = require("../torpedo-rules.js");
 const { hexDistance } = createCombatRules([]);
 const bearing = courseBearing;
+const geometry = createGeometry();
+const keyOf = cell => `${cell.column},${cell.row}`;
+const traceLeg = (from, to, length, canTransit = () => true) =>
+  traceHexLeg(from, to, length, { ...geometry, distance: hexDistance, canTransit });
+
+function neighbors(column, row) {
+  const lower = column % 2 ? row + 1 : row;
+  return [
+    { column, row: row - 1 }, { column, row: row + 1 },
+    { column: column - 1, row: lower - 1 }, { column: column - 1, row: lower },
+    { column: column + 1, row: lower - 1 }, { column: column + 1, row: lower }
+  ];
+}
+
+function assertHexChain(ship, course) {
+  assert.equal(course.distance, course.path.length);
+  assert.ok(course.path.length <= ship.movementRange);
+  assert.equal(keyOf(course.path.at(-1)), keyOf(course.cell));
+  assert.equal(course.path.at(-1).heading, course.heading);
+  for (const [index, step] of course.path.entries()) {
+    assert.equal(hexDistance(course.path[index - 1] ?? ship, step), 1);
+  }
+}
 
 test("a forward move fits the allowance but moving astern cannot rotate the hull", () => {
   const ship = { column: 8, row: 8, heading: 0, movementRange: 4, travelTurnAngle: 70 };
   const courses = planCourses(ship, [{ column: 11, row: 8 }, { column: 5, row: 8 }], {
-    distance: hexDistance, bearing, isClear: () => true
+    distance: hexDistance, bearing, traceLeg
   });
   assert.equal(courses.has("5,8"), false);
-  assert.deepEqual(courses.get("11,8").path, ["11,8"]);
+  assertHexChain(ship, courses.get("11,8"));
   assert.equal(courses.get("11,8").distance, 3);
   assert.ok(Math.abs(courses.get("11,8").remaining - (35 - bearing(ship, { column: 11, row: 8 }))) < 1e-6);
 });
@@ -24,10 +47,11 @@ test("a detour uses the sum of its turns within the movement allowance", () => {
   const options = {
     distance: hexDistance,
     bearing,
-    isClear: (from, to) => !(from === ship && to === finish)
+    traceLeg: (from, to, length) => from === ship && to === finish ? null : traceLeg(from, to, length)
   };
   const course = planCourses(ship, [waypoint, finish], options).get("11,8");
-  assert.deepEqual(course.path, ["10,8", "11,8"]);
+  assertHexChain(ship, course);
+  assert.deepEqual(course.path.slice(-2).map(keyOf), ["10,8", "11,8"]);
   assert.equal(course.distance, 3);
   assert.ok(Math.abs(course.remaining - 5) < 1e-6);
   ship.travelTurnAngle = 58;
@@ -40,18 +64,19 @@ test("a friendly-occupied hex can be a waypoint without becoming a destination",
   const finish = { column: 11, row: 8 };
   const courses = planCourses(ship, [ally, finish], {
     distance: hexDistance, bearing, canEnd: cell => cell !== ally,
-    isClear: (from, to) => !(from === ship && to === finish)
+    traceLeg: (from, to, length) => from === ship && to === finish ? null : traceLeg(from, to, length)
   });
   assert.equal(courses.has("10,8"), false);
-  assert.deepEqual(courses.get("11,8").path, ["10,8", "11,8"]);
+  assert.deepEqual(courses.get("11,8").path.slice(-2).map(keyOf), ["10,8", "11,8"]);
 });
 
 test("a destroyer can move its full range along the exact 60° departure boundary", () => {
   const ship = { column: 17, row: 24, heading: 0, movementRange: 6, travelTurnAngle: 120 };
   const destination = { column: 20, row: 20 };
-  const courses = planCourses(ship, [destination], { distance: hexDistance, bearing, isClear: () => true });
+  const courses = planCourses(ship, [destination], { distance: hexDistance, bearing, traceLeg });
   const course = courses.get("20,20");
   assert.equal(course.distance, 6);
+  assertHexChain(ship, course);
   assert.ok(Math.abs(course.heading + 60) < 1e-6);
   assert.ok(course.remaining < 1e-6);
 });
@@ -68,98 +93,102 @@ test("torpedo arcs wrap at north and depend on the launch mount", () => {
 test("a 180° travel sector includes both beam courses and excludes courses astern", () => {
   const ship = { column: 17, row: 24, heading: 0, movementRange: 6, travelTurnAngle: 180, arrivalTurnLimit: 60 };
   const candidates = [{ column: 17, row: 18 }, { column: 17, row: 30 }, { column: 16, row: 24 }];
-  const courses = planCourses(ship, candidates, { distance: hexDistance, bearing, isClear: () => true });
+  const courses = planCourses(ship, candidates, { distance: hexDistance, bearing, traceLeg });
   assert.deepEqual([...courses.keys()], ["17,18", "17,30"]);
   assert.equal(courses.get("17,18").heading, -90);
   assert.equal(courses.get("17,30").heading, 90);
 });
 
-test("New Orleans has all twelve diagram destinations and follows their curved routes", () => {
-  const ship = { column: 18, row: 22, heading: 0 };
-  const geometry = createGeometry();
-  const courses = planNewOrleansRudderCourses(ship, { ...geometry, isClear: () => true, canEnd: () => true });
+test("an ordinary leg along a hex boundary takes one of the two actual tiles", () => {
+  const from = { column: 18, row: 22 };
+  const to = { column: 20, row: 22 };
+  const path = traceLeg(from, to, 2, cell => keyOf(cell) !== "19,22");
+  assert.deepEqual(path.map(keyOf), ["19,21", "20,22"]);
+  const otherSide = traceLeg(from, to, 2, cell => keyOf(cell) !== "19,21");
+  assert.deepEqual(otherSide.map(keyOf), ["19,22", "20,22"]);
+  assert.equal(traceLeg(from, to, 2, cell => cell.column !== 19), null);
+});
+
+test("New Orleans reaches all twelve diagram destinations through their mirrored hex chains", () => {
+  const ship = { column: 18, row: 22, heading: 0, movementRange: 5 };
+  const courses = planNewOrleansTurns(ship, { bearing, canTransit: () => true, canEnd: () => true });
   const pairs = [
     ["18,23", "18,21"], ["18,24", "18,20"], ["17,23", "17,20"],
     ["19,24", "19,19"], ["18,25", "18,19"], ["17,24", "17,19"]
   ];
   assert.deepEqual([...courses.keys()].sort(), pairs.flat().sort());
-  assert.deepEqual(courses.get("17,23").path, ["19,22", "18,23", "17,23"]);
-  assert.deepEqual(courses.get("19,24").path, ["19,22", "19,23", "19,24"]);
-  assert.deepEqual(courses.get("18,25").path, ["19,22", "19,23", "19,24", "18,25"]);
-  assert.deepEqual(courses.get("17,24").path, ["19,22", "19,23", "18,24", "17,24"]);
-  assert.deepEqual(courses.get("18,23").path, ["19,22", "18,23"]);
-  assert.equal(courses.get("18,23").heading, 180);
+  assert.deepEqual(courses.get("17,23").path.map(keyOf), ["19,22", "18,23", "17,23"]);
+  assert.deepEqual(courses.get("19,24").path.map(keyOf), ["19,22", "19,23", "19,24"]);
+  assert.deepEqual(courses.get("18,25").path.map(keyOf), ["19,22", "19,23", "19,24", "18,25"]);
+  assert.deepEqual(courses.get("17,24").path.map(keyOf), ["19,22", "19,23", "18,24", "17,24"]);
+  assert.deepEqual(courses.get("18,23").path.map(keyOf), ["19,22", "18,23"]);
   const origin = geometry.center(ship);
   for (const [below, above] of pairs) {
     const right = courses.get(below);
     const left = courses.get(above);
     assert.ok(Math.abs(right.heading + left.heading) < 1e-8);
-    assert.ok(Math.abs(right.distance - left.distance) < 1e-8);
-    for (const [index, point] of right.curve.entries()) {
+    assert.equal(right.distance, left.distance);
+    assertHexChain(ship, right);
+    assertHexChain(ship, left);
+    for (const [index, step] of right.path.entries()) {
+      const point = geometry.center(step);
+      const mirror = geometry.center(left.path[index]);
       assert.ok(point.x - origin.x < 112);
-      assert.ok(Math.abs(point.x - left.curve[index].x) < 1e-8);
-      assert.ok(Math.abs(point.y + left.curve[index].y - 2 * origin.y) < 1e-8);
-      if (!index) continue;
-      const previous = right.curve[index - 1];
-      assert.ok(point.distance > previous.distance);
-      assert.ok(Math.abs(point.heading - previous.heading) < 12);
+      assert.equal(point.x, mirror.x);
+      assert.equal(point.y + mirror.y, 2 * origin.y);
     }
   }
 });
 
-test("a full-rudder turn rotates with the bow and rejects a blocked intermediate hex", () => {
-  const geometry = createGeometry();
-  const ship = { column: 18, row: 22, heading: 180 };
-  const options = { ...geometry, isClear: () => true, canEnd: () => true };
-  const courses = planNewOrleansRudderCourses(ship, options);
+test("the New Orleans routes rotate with the bow and cannot cross a blocked hex", () => {
+  const ship = { column: 18, row: 22, heading: 180, movementRange: 5 };
+  const options = { bearing, canTransit: () => true, canEnd: () => true };
+  const courses = planNewOrleansTurns(ship, options);
   const shortTurn = courses.get("18,21");
-  assert.deepEqual(shortTurn.path, ["17,21", "18,21"]);
-  assert.equal(shortTurn.curve[0].heading, 180);
-  assert.equal(shortTurn.heading, 360);
-  options.isClear = point => {
-    const { column, row } = geometry.cellAt(point);
-    return column !== 17 || row !== 21;
-  };
-  const blocked = planNewOrleansRudderCourses(ship, options);
+  assert.deepEqual(shortTurn.path.map(keyOf), ["17,21", "18,21"]);
+  options.canTransit = cell => keyOf(cell) !== "17,21";
+  const blocked = planNewOrleansTurns(ship, options);
   assert.equal(blocked.has("18,21"), false);
   assert.equal(blocked.has("18,23"), true);
 });
 
-test("fleet rudder arcs travel forward from the current heading and spend movement along the whole curve", () => {
-  const geometry = createGeometry();
-  const ship = { column: 18, row: 22, heading: 0, movementRange: 3 };
-  const beam = { column: 18, row: 23 };
-  const wideTurn = { column: 19, row: 23 };
-  const plot = (size, cell) => planFullRudderCourses(ship, [cell], {
-    ...geometry, size, isClear: () => true, canEnd: () => true
-  }).get(`${cell.column},${cell.row}`);
-
-  assert.equal(plot(5, beam), undefined);
-  const battleship = plot(5, wideTurn);
-  assert(battleship);
-  assert(battleship.distance > Math.hypot(96, 168));
-  assert(battleship.distance <= 3 * 112);
-  assert.equal(battleship.curve[0].heading, 0);
-  assert.deepEqual(geometry.cellAt(battleship.curve.at(-1)), wideTurn);
-  assert(battleship.curve[1].x > battleship.curve[0].x);
-  assert(battleship.curve.every((point, index, points) =>
-    index === 0 || (point.heading > points[index - 1].heading && point.distance > points[index - 1].distance)));
-  ship.movementRange = 2;
-  assert.equal(plot(5, wideTurn), undefined);
-  assert.equal(plot(1, beam).heading, 180);
+test("Fletcher gets a range of turned travel destinations on both sides within six hex steps", () => {
+  const ship = { column: 17, row: 24, heading: 0, movementRange: 6 };
+  const turns = planTurnedCourses(ship, { size: 2, neighbors, bearing, canTransit: () => true, canEnd: () => true });
+  const astern = [...turns.values()].filter(course => course.cell.column < ship.column);
+  assert(astern.filter(course => course.cell.row < ship.row).length >= 6);
+  assert(astern.filter(course => course.cell.row > ship.row).length >= 6);
+  for (const course of turns.values()) {
+    assertHexChain(ship, course);
+    assert.equal(course.path[0].column, ship.column + 1);
+    for (const [index, step] of course.path.entries()) {
+      const before = course.path[index - 1]?.heading ?? ship.heading;
+      assert.ok(Math.abs(turnAngle(before, step.heading)) <= 60 + 1e-6);
+    }
+  }
 });
 
-test("fleet rudder arcs can cross a friendly hex and reject an occupied end or blocked transit", () => {
-  const geometry = createGeometry();
-  const ship = { column: 18, row: 22, heading: 0, movementRange: 5 };
-  const end = { column: 18, row: 24 };
-  const occupied = { column: 19, row: 22 };
-  const cellKey = cell => `${cell.column},${cell.row}`;
-  const key = cellKey(occupied);
-  const options = { ...geometry, size: 2, canEnd: cell => cellKey(cell) !== key, isClear: () => true };
-  const courses = planFullRudderCourses(ship, [end, occupied], options);
-  assert.equal(courses.has(key), false);
-  assert(courses.get(cellKey(end)).path.includes(key));
-  options.isClear = point => cellKey(geometry.cellAt(point)) !== key;
-  assert.equal(planFullRudderCourses(ship, [end], options).size, 0);
+test("battleships need more room to turn and spend one movement point per hex", () => {
+  const ship = { column: 18, row: 22, heading: 0, movementRange: 3 };
+  const plot = size => planTurnedCourses(ship, { size, neighbors, bearing, canTransit: () => true, canEnd: () => true });
+  assert(plot(2).has("18,24"));
+  const battleship = plot(5);
+  assert.equal(battleship.has("18,24"), false);
+  assertHexChain(ship, battleship.get("19,23"));
+  const course = battleship.get("20,24");
+  assertHexChain(ship, course);
+  assert.deepEqual(course.path.map(keyOf), ["19,22", "20,23", "20,24"]);
+  ship.movementRange = 2;
+  assert.equal(plot(5).has("20,24"), false);
+});
+
+test("turned travel allows friendly transit and rejects an occupied destination or hostile transit", () => {
+  const ship = { column: 18, row: 22, heading: 0, movementRange: 3 };
+  const occupied = new Set(["19,22", "19,23"]);
+  const options = { size: 2, neighbors, bearing, canEnd: cell => !occupied.has(keyOf(cell)), canTransit: () => true };
+  const courses = planTurnedCourses(ship, options);
+  assert.equal(courses.has("19,23"), false);
+  assert.deepEqual(courses.get("18,24").path.map(keyOf), ["19,22", "19,23", "18,24"]);
+  options.canTransit = cell => keyOf(cell) !== "19,22";
+  assert.equal(planTurnedCourses(ship, options).has("18,24"), false);
 });
